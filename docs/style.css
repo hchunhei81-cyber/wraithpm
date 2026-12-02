@@ -477,6 +477,50 @@ pre,
   font-size: 14px;
 }
 
+.comparison-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.comparison-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  background-color: var(--bg-card);
+  text-align: left;
+}
+
+.comparison-table th,
+.comparison-table td {
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: top;
+}
+
+.comparison-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--purple-bright);
+  background-color: var(--bg-elevated);
+}
+
+.comparison-table td {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.comparison-table td:first-child {
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-white);
+}
+
+.comparison-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
 .flow-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

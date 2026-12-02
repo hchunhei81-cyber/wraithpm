@@ -4,10 +4,11 @@
   const SITE_DATA = {
     en: {
       langBtn: "中文",
+      pageTitle: "WraithPM (wpm) — Stop guessing which package manager installed what",
       pill: "v0.1.2 RELEASED // RUST WORKSPACE",
-      kicker: "MULTI-ECOSYSTEM PACKAGE ROUTER",
-      titleHtml: "Route every package to the <span>fastest artifact</span>.",
-      desc: "WraithPM (wpm) discovers available package-manager providers, ranks installation plans, supports provider filters and dry-run previews, scans duplicate package versions, and can check for or install WraithPM updates.",
+      kicker: "GLOBAL CLI PACKAGE ROUTING",
+      titleHtml: "Stop guessing which package manager <span>installed what</span>.",
+      desc: "WraithPM (wpm) routes supported global developer-tool installs across package ecosystems, ranks available plans, and scans selected package directories for duplicates. Scores vary with available providers, package metadata, and configuration. Preview actions with --dry-run before they execute.",
       ctaInstall: "Install v0.1.2",
       ctaReplay: "Interactive Dry-Run",
       ctaRelease: "GitHub Release",
@@ -17,17 +18,19 @@
         { k: "FILTERS", v: "--provider / --exclude" }
       ],
       termTitle: "wpm v0.1.2 // routing preview",
-      termBadge: "SCORE 990",
+      termBadge: "SCORE 1005",
       heroLines: [
-        { cls: "term-purple", text: "$ wpm -I ripgrep --dry-run" },
-        { cls: "term-muted", text: "Checking available providers for ripgrep..." },
-        { cls: "term-white", text: "  [candidate] brew -> score=990 (Homebrew bottle, 1 dependency)" },
-        { cls: "term-white", text: "  [candidate] cargo-binstall -> score=1000 (prebuilt binary)" },
-        { cls: "term-purple", text: "[winner] cargo-binstall (score=1000): cargo binstall ripgrep" },
+        { cls: "term-purple", text: "$ wpm -I git --dry-run" },
+        { cls: "term-white", text: "[candidate] brew -> score=1005 (Homebrew bottle with 2 dependencies (config bonus +25)) | brew install git" },
+        { cls: "term-white", text: "[candidate] bun -> score=505 (Global bun CLI package installation) | bun add -g git" },
+        { cls: "term-white", text: "[candidate] npm -> score=500 (Global npm CLI package installation) | npm install -g git" },
+        { cls: "term-white", text: "[candidate] cargo-install -> score=50 (Compile from crates.io source via cargo install (config bonus -50)) | cargo install git" },
+        { cls: "term-purple", text: "[winner] brew (score=1005): brew install git" },
         { cls: "term-muted", text: "[dry-run] skipped execution" }
       ],
       nav: {
         navWorkflow: "Workflow",
+        navComparison: "Compare",
         navFeatures: "Features",
         navArchitecture: "Architecture",
         navReplay: "Dry-Run",
@@ -49,6 +52,18 @@
           { num: "02", chip: "SCORE", title: "Rank & Select", desc: "Ranks plans by provider score and applies any configured provider bonus.", cmd: "score + provider bonus", active: false },
           { num: "03", chip: "PLAN", title: "Preview or Run", desc: "Prints exact argv plans under --dry-run or executes install, update, and rm.", cmd: "wpm -U fd --dry-run", active: false },
           { num: "04", chip: "HEALTH", title: "Audit Duplicates", desc: "Keeps newest duplicate entries and marks older copies reclaimable.", cmd: "wpm --dry-run health", active: true }
+        ]
+      },
+      comparison: {
+        kicker: "TOOL LANDSCAPE",
+        title: "Different tools, different jobs",
+        desc: "A high-level comparison of primary focus, not a feature-by-feature compatibility matrix.",
+        headers: ["Tool", "Primary focus", "Where WraithPM fits"],
+        rows: [
+          ["WraithPM", "Route supported package installs across available providers; preview scores and scan selected directories for duplicate versions.", "The package-routing and duplicate-inspection interface."],
+          ["mise", "Manage language runtimes and tool versions across projects and environments.", "WraithPM routes package-manager operations; it is not a runtime-version manager."],
+          ["topgrade", "Orchestrate upgrades for installed system tools and package managers.", "WraithPM emphasizes ranked install routing and previewing individual package actions."],
+          ["Homebrew", "Install and manage packages through the Homebrew ecosystem.", "Homebrew is one of WraithPM's providers, alongside providers from other ecosystems."]
         ]
       },
       features: {
@@ -133,12 +148,14 @@
         resetBtn: "Reset",
         scenarios: [
           {
-            cmd: "wpm --provider brew,cargo-binstall -I ripgrep --dry-run",
-            hint: "Scenario 1/3: Install ripgrep using selected providers",
+            cmd: "wpm -I git --dry-run",
+            hint: "Scenario 1/3: Captured git routing output (includes local provider bonuses)",
             lines: [
-              "[candidate] brew -> score=990 (Homebrew PrebuiltBinary with 1 dependencies) | brew install ripgrep",
-              "[candidate] cargo-binstall -> score=1000 (prebuilt Rust binary) | cargo binstall ripgrep",
-              "[winner] cargo-binstall (score=1000): cargo binstall ripgrep",
+              "[candidate] brew -> score=1005 (Homebrew bottle with 2 dependencies (config bonus +25)) | brew install git",
+              "[candidate] bun -> score=505 (Global bun CLI package installation) | bun add -g git",
+              "[candidate] npm -> score=500 (Global npm CLI package installation) | npm install -g git",
+              "[candidate] cargo-install -> score=50 (Compile from crates.io source via cargo install (config bonus -50)) | cargo install git",
+              "[winner] brew (score=1005): brew install git",
               "[dry-run] skipped execution"
             ]
           },
@@ -259,10 +276,11 @@
     },
     zh: {
       langBtn: "EN",
+      pageTitle: "WraithPM (wpm) — 告别猜测哪个包管理器安装了什么",
       pill: "v0.1.2 已发布 // RUST WORKSPACE",
-      kicker: "多生态包管理器路由工具",
-      titleHtml: "将每个包路由到<span>最快的交付产物</span>。",
-      desc: "WraithPM (wpm) 会发现可用的包管理器 Provider、对安装计划排序、支持 Provider 筛选与 --dry-run 预览、扫描重复包版本，并可检查或安装 WraithPM 更新。",
+      kicker: "跨生态 CLI 工具路由",
+      titleHtml: "告别猜测：到底是哪个包管理器<span>安装了它</span>？",
+      desc: "WraithPM (wpm) 可跨包管理生态路由受支持的全局开发工具安装，为可用计划排序，并扫描指定包目录中的重复项。分数会因可用 Provider、软件包元数据和配置而变化。执行前可用 --dry-run 预览操作。",
       ctaInstall: "安装 v0.1.2",
       ctaReplay: "交互式 Dry-Run 演示",
       ctaRelease: "GitHub Release",
@@ -272,17 +290,19 @@
         { k: "Provider 筛选", v: "--provider / --exclude" }
       ],
       termTitle: "wpm v0.1.2 // 路由预览",
-      termBadge: "得分 990",
+      termBadge: "得分 1005",
       heroLines: [
-        { cls: "term-purple", text: "$ wpm -I ripgrep --dry-run" },
-        { cls: "term-muted", text: "正在检查可用于 ripgrep 的 Provider..." },
-        { cls: "term-white", text: "  [candidate] brew -> score=990 (Homebrew Bottle, 1 dependency)" },
-        { cls: "term-white", text: "  [candidate] cargo-binstall -> score=1000 (预编译二进制)" },
-        { cls: "term-purple", text: "[winner] cargo-binstall (score=1000): cargo binstall ripgrep" },
-        { cls: "term-muted", text: "[dry-run] 已跳过实际执行" }
+        { cls: "term-purple", text: "$ wpm -I git --dry-run" },
+        { cls: "term-white", text: "[candidate] brew -> score=1005 (Homebrew bottle with 2 dependencies (config bonus +25)) | brew install git" },
+        { cls: "term-white", text: "[candidate] bun -> score=505 (Global bun CLI package installation) | bun add -g git" },
+        { cls: "term-white", text: "[candidate] npm -> score=500 (Global npm CLI package installation) | npm install -g git" },
+        { cls: "term-white", text: "[candidate] cargo-install -> score=50 (Compile from crates.io source via cargo install (config bonus -50)) | cargo install git" },
+        { cls: "term-purple", text: "[winner] brew (score=1005): brew install git" },
+        { cls: "term-muted", text: "[dry-run] skipped execution" }
       ],
       nav: {
         navWorkflow: "执行流程",
+        navComparison: "工具对比",
         navFeatures: "核心能力",
         navArchitecture: "工作区架构",
         navReplay: "Dry-Run 演示",
@@ -304,6 +324,18 @@
           { num: "02", chip: "打分", title: "评分与排序", desc: "按安装计划得分排序，并应用配置文件中的 Provider 分数加成。", cmd: "score + provider bonus", active: false },
           { num: "03", chip: "计划", title: "预演或执行", desc: "在 --dry-run 下仅输出执行计划，也可直接执行安装、更新与卸载。", cmd: "wpm -U fd --dry-run", active: false },
           { num: "04", chip: "健康", title: "排查重复版本", desc: "保留重复组中较新的版本，将旧版本标记为可回收空间。", cmd: "wpm --dry-run health", active: true }
+        ]
+      },
+      comparison: {
+        kicker: "工具定位",
+        title: "工具不同，职责也不同",
+        desc: "此表概括各工具的主要用途，并非逐项功能兼容性矩阵。",
+        headers: ["工具", "主要用途", "WraithPM 的定位"],
+        rows: [
+          ["WraithPM", "在可用 Provider 之间路由受支持的软件包安装；预览评分并扫描指定目录中的重复版本。", "提供包路由与重复项检查入口。"],
+          ["mise", "管理项目和环境中的语言运行时与工具版本。", "WraithPM 路由包管理器操作，并非运行时版本管理器。"],
+          ["topgrade", "编排已安装系统工具与包管理器的升级。", "WraithPM 着重于安装计划排序，并支持预览单个软件包操作。"],
+          ["Homebrew", "通过 Homebrew 生态安装和管理软件包。", "Homebrew 是 WraithPM 的一个 Provider，与其他生态的 Provider 并列。"]
         ]
       },
       features: {
@@ -388,12 +420,14 @@
         resetBtn: "重置",
         scenarios: [
           {
-            cmd: "wpm --provider brew,cargo-binstall -I ripgrep --dry-run",
-            hint: "场景 1/3：仅使用指定 Provider 安装 ripgrep",
+            cmd: "wpm -I git --dry-run",
+            hint: "场景 1/3：捕获的 git 路由输出（含本机 Provider 加减分）",
             lines: [
-              "[candidate] brew -> score=990 (Homebrew PrebuiltBinary with 1 dependencies) | brew install ripgrep",
-              "[candidate] cargo-binstall -> score=1000 (prebuilt Rust binary) | cargo binstall ripgrep",
-              "[winner] cargo-binstall (score=1000): cargo binstall ripgrep",
+              "[candidate] brew -> score=1005 (Homebrew bottle with 2 dependencies (config bonus +25)) | brew install git",
+              "[candidate] bun -> score=505 (Global bun CLI package installation) | bun add -g git",
+              "[candidate] npm -> score=500 (Global npm CLI package installation) | npm install -g git",
+              "[candidate] cargo-install -> score=50 (Compile from crates.io source via cargo install (config bonus -50)) | cargo install git",
+              "[winner] brew (score=1005): brew install git",
               "[dry-run] skipped execution"
             ]
           },
@@ -683,6 +717,37 @@
     });
   }
 
+  function renderComparison(data) {
+    document.getElementById("comparison-kicker").textContent = data.comparison.kicker;
+    document.getElementById("comparison-title").textContent = data.comparison.title;
+    document.getElementById("comparison-desc").textContent = data.comparison.desc;
+
+    const table = document.getElementById("comparison-table");
+    table.innerHTML = "";
+    const thead = document.createElement("thead");
+    const headerRow = document.createElement("tr");
+    data.comparison.headers.forEach(function (header) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = header;
+      headerRow.appendChild(th);
+    });
+    thead.appendChild(headerRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    data.comparison.rows.forEach(function (row) {
+      const tr = document.createElement("tr");
+      row.forEach(function (value) {
+        const td = document.createElement("td");
+        td.textContent = value;
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+  }
+
   function renderArchitecture(data) {
     document.getElementById("arch-kicker").textContent = data.architecture.kicker;
     document.getElementById("arch-title").textContent = data.architecture.title;
@@ -875,6 +940,7 @@
 
   function applyLanguage() {
     const data = SITE_DATA[currentLang];
+    document.title = data.pageTitle;
     document.documentElement.lang = currentLang === "zh" ? "zh-CN" : "en";
     document.getElementById("lang-switch").textContent = data.langBtn;
 
@@ -912,6 +978,7 @@
     renderHeroTerminal(data);
     renderMetrics(data);
     renderWorkflow(data);
+    renderComparison(data);
     renderFeatures(data);
     renderArchitecture(data);
     renderReplay(data);

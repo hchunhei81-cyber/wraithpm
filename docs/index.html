@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="google-site-verification" content="Z_HvZI9nos04XNdTAKVcUwVCvrwVpLVTQWAaaxPYfOM" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WraithPM (wpm) — Multi-Ecosystem Package Router &amp; Health Tool</title>
+  <title>WraithPM (wpm) — Stop guessing which package manager installed what</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -20,6 +20,7 @@
 
       <nav class="nav-menu" id="nav-menu" aria-label="Primary Navigation">
         <a href="#workflow" data-i18n="navWorkflow">Workflow</a>
+        <a href="#comparison" data-i18n="navComparison">Compare</a>
         <a href="#features" data-i18n="navFeatures">Features</a>
         <a href="#architecture" data-i18n="navArchitecture">Architecture</a>
         <a href="#replay" data-i18n="navReplay">Dry-Run</a>
@@ -44,9 +45,9 @@
       <div>
         <div class="release-pill" id="hero-pill">v0.1.2 RELEASED // RUST WORKSPACE</div>
         <div class="hero-kicker" id="hero-kicker">MULTI-ECOSYSTEM PACKAGE ROUTER</div>
-        <h1 class="hero-title" id="hero-title">Route every package to the <span>fastest artifact</span>.</h1>
+        <h1 class="hero-title" id="hero-title">Stop guessing which package manager <span>installed what</span>.</h1>
         <p class="hero-desc" id="hero-desc">
-          WraithPM (wpm) discovers available package-manager providers, ranks installation plans, supports provider filters and dry-run previews, scans duplicate package versions, and can check for or install WraithPM updates.
+          WraithPM (wpm) routes supported global developer-tool installs across package ecosystems, ranks available plans, and scans selected package directories for duplicates. Preview actions with --dry-run before they execute.
         </p>
 
         <div class="hero-cta-row">
@@ -66,7 +67,7 @@
         <div class="terminal-topbar">
           <span class="terminal-dots"><i></i><i></i><i></i></span>
           <span id="hero-term-title">wpm v0.1.2 // routing preview</span>
-          <span class="terminal-status-badge" id="hero-term-badge">SCORE 990</span>
+          <span class="terminal-status-badge" id="hero-term-badge">SCORE 1005</span>
         </div>
         <pre class="terminal-body" id="hero-terminal-output"></pre>
         <div class="terminal-footbar">
@@ -87,6 +88,19 @@
         <p id="workflow-desc">Provider discovery, deterministic plan ranking, dry-run command preview, and duplicate cleanup.</p>
       </div>
       <div class="flow-grid" id="flow-grid"></div>
+    </section>
+
+    <section class="page-section section-band" id="comparison">
+      <div class="section-inner">
+        <div class="section-head">
+          <div class="section-kicker" id="comparison-kicker">TOOL LANDSCAPE</div>
+          <h2 id="comparison-title">Different tools, different jobs</h2>
+          <p id="comparison-desc">A high-level comparison of primary focus, not a feature-by-feature compatibility matrix.</p>
+        </div>
+        <div class="comparison-table-wrap">
+          <table class="comparison-table" id="comparison-table"></table>
+        </div>
+      </div>
     </section>
 
     <section class="page-section section-band" id="features">
@@ -130,7 +144,7 @@
         <div class="panel-box replay-box">
           <div class="terminal-topbar">
             <span class="terminal-dots"><i></i><i></i><i></i></span>
-            <span id="replay-scenario-label">wpm -I ripgrep --dry-run</span>
+            <span id="replay-scenario-label">wpm -I git --dry-run</span>
             <span class="terminal-status-badge" id="replay-step-badge">STEP 0 / 0</span>
           </div>
           <pre class="terminal-body replay-screen" id="replay-output"></pre>
