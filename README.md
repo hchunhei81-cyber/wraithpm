@@ -1,6 +1,7 @@
 # WraithPM (`wpm`)
 
 > **A ghost proxy and intelligent router over every package manager.**
+> Currently in beta ,bugs may be appear ,we are working on that and adding more features.
 
 WraithPM (`wpm`) is a fast, multi-ecosystem package manager router and disk-health utility built in Rust. Rather than replacing your existing package managers or managing its own isolated directory hierarchy, WraithPM acts as a lightweight proxy layer—probing available package managers concurrently, scoring candidate installation paths by **end-to-end installation time**, and delegating execution directly to the winning tool.
 
