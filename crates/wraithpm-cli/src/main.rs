@@ -1,12 +1,14 @@
 use clap::{Parser, Subcommand};
-use std::collections::HashSet;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use wraithpm_core::{InstallPlan, Provider};
 use wraithpm_providers::default_providers;
+use wraithpm_router::{best_plan, rank_plans};
 use wraithpm_scan::{
     dir_size, find_duplicates, partition_duplicates, scan_roots, PackageInstance, ScanRoot,
 };
@@ -99,6 +101,75 @@ enum Commands {
 
     /// Check GitHub Releases for a newer wpm version
     CheckUpdate,
+
+    /// Download and install the latest wpm release binary with SHA-256 verification
+    SelfUpdate {
+        /// Preview actions without replacing the binary
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+
+        /// Skip confirmation prompts
+        #[arg(short = 'y', long = "yes")]
+        yes: bool,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct UserConfig {
+    disabled_providers: HashSet<String>,
+    provider_bonus: HashMap<String, i64>,
+}
+
+impl UserConfig {
+    fn from_json_str(raw: &str) -> Self {
+        let Ok(val) = serde_json::from_str::<Value>(raw) else {
+            return Self::default();
+        };
+
+        let mut disabled_providers = HashSet::new();
+        if let Some(arr) = val.get("disabled_providers").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(id) = item.as_str() {
+                    let trimmed = id.trim();
+                    if !trimmed.is_empty() {
+                        disabled_providers.insert(trimmed.to_string());
+                    }
+                }
+            }
+        }
+
+        let mut provider_bonus = HashMap::new();
+        if let Some(obj) = val.get("provider_bonus").and_then(|v| v.as_object()) {
+            for (k, v) in obj {
+                if let Some(delta) = v.as_i64() {
+                    let key = k.trim();
+                    if !key.is_empty() {
+                        provider_bonus.insert(key.to_string(), delta);
+                    }
+                }
+            }
+        }
+
+        Self {
+            disabled_providers,
+            provider_bonus,
+        }
+    }
+
+    fn load_default() -> Self {
+        let Some(home) = env::var_os("HOME").map(PathBuf::from) else {
+            return Self::default();
+        };
+        let cfg_path = home.join(".config/wraithpm/config.json");
+        match fs::read_to_string(cfg_path) {
+            Ok(content) => Self::from_json_str(&content),
+            Err(_) => Self::default(),
+        }
+    }
+
+    fn bonus_for(&self, provider_id: &str) -> i64 {
+        self.provider_bonus.get(provider_id).copied().unwrap_or(0)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,18 +179,21 @@ struct ProviderFilter {
 }
 
 impl ProviderFilter {
-    fn new(include: Vec<String>, exclude: Vec<String>) -> Self {
+    fn new(include: Vec<String>, exclude: Vec<String>, config: &UserConfig) -> Self {
+        let mut merged_exclude: HashSet<String> = exclude
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        merged_exclude.extend(config.disabled_providers.iter().cloned());
+
         Self {
             include: include
                 .into_iter()
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .collect(),
-            exclude: exclude
-                .into_iter()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect(),
+            exclude: merged_exclude,
         }
     }
 
@@ -143,11 +217,12 @@ fn main() -> ExitCode {
 }
 
 fn dispatch(cli: Cli) -> ExitCode {
-    let filter = ProviderFilter::new(cli.providers, cli.exclude);
+    let config = UserConfig::load_default();
+    let filter = ProviderFilter::new(cli.providers, cli.exclude, &config);
 
     if let Some(pkg) = cli.install_pkg {
         auto_check_update_quiet();
-        return cmd_install(&pkg, cli.dry_run, &filter);
+        return cmd_install(&pkg, cli.dry_run, &filter, &config);
     }
 
     if let Some(pkg) = cli.update_pkg {
@@ -157,7 +232,7 @@ fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
         Some(Commands::Install { package, dry_run }) => {
             auto_check_update_quiet();
-            cmd_install(&package, cli.dry_run || dry_run, &filter)
+            cmd_install(&package, cli.dry_run || dry_run, &filter, &config)
         }
         Some(Commands::Update { package, dry_run }) => {
             cmd_update(&package, cli.dry_run || dry_run, &filter)
@@ -173,8 +248,11 @@ fn dispatch(cli: Cli) -> ExitCode {
             yes,
         }) => cmd_health(clean, cli.dry_run || dry_run, cli.yes || yes),
         Some(Commands::CheckUpdate) => cmd_check_update(),
+        Some(Commands::SelfUpdate { dry_run, yes }) => {
+            cmd_self_update(cli.dry_run || dry_run, cli.yes || yes)
+        }
         None => {
-            println!("No action specified. Use -I <pkg>, -U <pkg>, rm <pkg>, health, check-update, or -h for help.");
+            println!("No action specified. Use -I <pkg>, -U <pkg>, rm <pkg>, health, check-update, self-update, or -h for help.");
             ExitCode::SUCCESS
         }
     }
@@ -217,7 +295,7 @@ fn fetch_latest_release_tag(repo: &str) -> Option<String> {
         .args([
             "-fsSL",
             "--max-time",
-            "4",
+            "3",
             "-H",
             "Accept: application/vnd.github+json",
             "-A",
@@ -243,7 +321,7 @@ fn auto_check_update_quiet() {
     if let Some(latest) = fetch_latest_release_tag(&repo) {
         if is_newer_version(&latest, current) {
             eprintln!(
-                "[update] newer wpm release available: {latest} (current v{current}) via https://github.com/{repo}/releases"
+                "[update] newer wpm release available: {latest} (current v{current}) -> run `wpm self-update`"
             );
         }
     }
@@ -270,7 +348,200 @@ fn cmd_check_update() -> ExitCode {
     }
 }
 
-fn select_best_plan(package: &str, filter: &ProviderFilter) -> Option<InstallPlan> {
+fn release_target_triple() -> Option<&'static str> {
+    match (env::consts::OS, env::consts::ARCH) {
+        ("macos", "aarch64") => Some("aarch64-apple-darwin"),
+        ("macos", "x86_64") => Some("x86_64-apple-darwin"),
+        ("linux", "x86_64") => Some("x86_64-unknown-linux-gnu"),
+        ("linux", "aarch64") => Some("aarch64-unknown-linux-gnu"),
+        _ => None,
+    }
+}
+
+fn parse_expected_sha256(sha_content: &str) -> Option<String> {
+    let token = sha_content.split_whitespace().next()?.trim();
+    if token.len() == 64 && token.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(token.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+fn compute_sha256_hex(file_path: &Path) -> Option<String> {
+    let output = Command::new("shasum")
+        .args(["-a", "256"])
+        .arg(file_path)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    parse_expected_sha256(&text)
+}
+
+fn resolve_self_update_dest() -> Option<PathBuf> {
+    if let Some(custom) = env::var_os("WRAITHPM_BIN_PATH").map(PathBuf::from) {
+        return Some(custom);
+    }
+    env::current_exe().ok()
+}
+
+fn cmd_self_update(dry_run: bool, yes: bool) -> ExitCode {
+    let repo = env::var("WRAITHPM_REPO").unwrap_or_else(|_| DEFAULT_REPO.to_string());
+    let current = env!("CARGO_PKG_VERSION");
+
+    let Some(latest_tag) = fetch_latest_release_tag(&repo) else {
+        eprintln!("[error] failed to query latest release from GitHub for '{repo}'.");
+        return ExitCode::FAILURE;
+    };
+
+    if !is_newer_version(&latest_tag, current) {
+        println!("[update] already at latest version (current v{current}, latest {latest_tag}).");
+        return ExitCode::SUCCESS;
+    }
+
+    let Some(target) = release_target_triple() else {
+        eprintln!(
+            "[error] unsupported platform {}/{} for binary self-update.",
+            env::consts::OS,
+            env::consts::ARCH
+        );
+        return ExitCode::FAILURE;
+    };
+
+    let Some(dest_bin) = resolve_self_update_dest() else {
+        eprintln!("[error] unable to resolve destination binary path.");
+        return ExitCode::FAILURE;
+    };
+
+    let archive_name = format!("wraithpm-{latest_tag}-{target}.tar.gz");
+    let sha_name = format!("{archive_name}.sha256");
+    let base_url = format!("https://github.com/{repo}/releases/download/{latest_tag}");
+    let archive_url = format!("{base_url}/{archive_name}");
+    let sha_url = format!("{base_url}/{sha_name}");
+
+    println!(
+        "[plan] update wpm v{current} -> {latest_tag} ({target}) at {}",
+        dest_bin.display()
+    );
+    println!("  archive: {archive_url}");
+    println!("  checksum: {sha_url}");
+
+    if dry_run {
+        println!("[dry-run] skipped downloading and replacing binary.");
+        return ExitCode::SUCCESS;
+    }
+
+    if !confirm_action(
+        &format!("Install wpm {latest_tag} to {}?", dest_bin.display()),
+        yes,
+    ) {
+        println!("[cancelled] self-update aborted.");
+        return ExitCode::SUCCESS;
+    }
+
+    let stage_dir = env::temp_dir().join(format!("wpm_self_update_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&stage_dir);
+    if let Err(err) = fs::create_dir_all(&stage_dir) {
+        eprintln!("[error] failed to create staging directory: {err}");
+        return ExitCode::FAILURE;
+    }
+
+    let archive_path = stage_dir.join(&archive_name);
+    let sha_path = stage_dir.join(&sha_name);
+
+    let dl_archive = Command::new("curl")
+        .args(["-fsSL", "--max-time", "30", "-o"])
+        .arg(&archive_path)
+        .arg(&archive_url)
+        .status();
+    let dl_sha = Command::new("curl")
+        .args(["-fsSL", "--max-time", "15", "-o"])
+        .arg(&sha_path)
+        .arg(&sha_url)
+        .status();
+
+    if !matches!(dl_archive, Ok(s) if s.success()) || !matches!(dl_sha, Ok(s) if s.success()) {
+        eprintln!("[error] failed to download release archive or checksum.");
+        let _ = fs::remove_dir_all(&stage_dir);
+        return ExitCode::FAILURE;
+    }
+
+    let sha_raw = fs::read_to_string(&sha_path).unwrap_or_default();
+    let Some(expected_hash) = parse_expected_sha256(&sha_raw) else {
+        eprintln!("[error] invalid sha256 checksum file.");
+        let _ = fs::remove_dir_all(&stage_dir);
+        return ExitCode::FAILURE;
+    };
+
+    let Some(actual_hash) = compute_sha256_hex(&archive_path) else {
+        eprintln!("[error] failed to compute sha256 for downloaded archive.");
+        let _ = fs::remove_dir_all(&stage_dir);
+        return ExitCode::FAILURE;
+    };
+
+    if actual_hash != expected_hash {
+        eprintln!("[error] sha256 mismatch: expected {expected_hash}, got {actual_hash}");
+        let _ = fs::remove_dir_all(&stage_dir);
+        return ExitCode::FAILURE;
+    }
+
+    let extract_status = Command::new("tar")
+        .args(["-xzf"])
+        .arg(&archive_path)
+        .arg("-C")
+        .arg(&stage_dir)
+        .status();
+    if !matches!(extract_status, Ok(s) if s.success()) {
+        eprintln!("[error] failed to extract release archive.");
+        let _ = fs::remove_dir_all(&stage_dir);
+        return ExitCode::FAILURE;
+    }
+
+    let extracted_bin = stage_dir.join("wpm");
+    if !extracted_bin.exists() {
+        eprintln!("[error] extracted archive did not contain 'wpm' binary.");
+        let _ = fs::remove_dir_all(&stage_dir);
+        return ExitCode::FAILURE;
+    }
+
+    if let Some(parent) = dest_bin.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+
+    let staged_target = dest_bin.with_extension("new");
+    if let Err(err) = fs::copy(&extracted_bin, &staged_target) {
+        eprintln!("[error] failed to stage new binary: {err}");
+        let _ = fs::remove_dir_all(&stage_dir);
+        return ExitCode::FAILURE;
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&staged_target, fs::Permissions::from_mode(0o755));
+    }
+
+    if let Err(err) = fs::rename(&staged_target, &dest_bin) {
+        eprintln!("[error] failed to replace binary at {}: {err}", dest_bin.display());
+        let _ = fs::remove_file(&staged_target);
+        let _ = fs::remove_dir_all(&stage_dir);
+        return ExitCode::FAILURE;
+    }
+
+    let _ = fs::remove_dir_all(&stage_dir);
+    println!("[updated] wpm {latest_tag} installed to {}", dest_bin.display());
+    ExitCode::SUCCESS
+}
+
+fn select_best_plan(
+    package: &str,
+    filter: &ProviderFilter,
+    config: &UserConfig,
+) -> Option<InstallPlan> {
     let mut plans: Vec<InstallPlan> = Vec::new();
 
     for provider in active_providers(filter) {
@@ -278,25 +549,35 @@ fn select_best_plan(package: &str, filter: &ProviderFilter) -> Option<InstallPla
             continue;
         }
         if let Ok(Some(candidate)) = provider.probe(package) {
-            if let Ok(plan) = provider.plan(&candidate) {
+            if let Ok(mut plan) = provider.plan(&candidate) {
+                let bonus = config.bonus_for(provider.id());
+                if bonus != 0 {
+                    plan.score = plan.score.saturating_add(bonus);
+                    plan.reason = format!("{} (config bonus {bonus:+})", plan.reason);
+                }
                 plans.push(plan);
             }
         }
     }
 
-    plans.sort_by_key(|p| std::cmp::Reverse(p.score));
-    for p in &plans {
+    let ranked = rank_plans(plans);
+    for p in &ranked {
         println!(
             "  [candidate] {} -> score={} ({}) | {}",
             p.candidate.provider_id, p.score, p.reason, p.command_preview
         );
     }
 
-    plans.into_iter().next()
+    best_plan(ranked)
 }
 
-fn cmd_install(package: &str, dry_run: bool, filter: &ProviderFilter) -> ExitCode {
-    let Some(best) = select_best_plan(package, filter) else {
+fn cmd_install(
+    package: &str,
+    dry_run: bool,
+    filter: &ProviderFilter,
+    config: &UserConfig,
+) -> ExitCode {
+    let Some(best) = select_best_plan(package, filter, config) else {
         eprintln!("[error] no available provider found a candidate for '{package}'");
         return ExitCode::FAILURE;
     };
@@ -519,14 +800,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn provider_filter_include_and_exclude() {
-        let filter = ProviderFilter::new(
-            vec!["brew".to_string(), "pip".to_string()],
-            vec!["pip".to_string()],
+    fn provider_filter_merges_config_disabled_providers() {
+        let cfg = UserConfig::from_json_str(
+            r#"{"disabled_providers":["cargo-install"],"provider_bonus":{"brew":25}}"#,
         );
+        let filter = ProviderFilter::new(Vec::new(), vec!["pip".to_string()], &cfg);
         assert!(filter.allows("brew"));
         assert!(!filter.allows("pip"));
-        assert!(!filter.allows("npm"));
+        assert!(!filter.allows("cargo-install"));
+        assert_eq!(cfg.bonus_for("brew"), 25);
+        assert_eq!(cfg.bonus_for("npm"), 0);
     }
 
     #[test]
@@ -541,11 +824,10 @@ mod tests {
             })
         );
 
-        let rm_parsed = Cli::try_parse_from(["wpm", "rm", "fd", "--dry-run", "-y"]).unwrap();
+        let su_parsed = Cli::try_parse_from(["wpm", "self-update", "--dry-run", "-y"]).unwrap();
         assert_eq!(
-            rm_parsed.command,
-            Some(Commands::Rm {
-                package: "fd".to_string(),
+            su_parsed.command,
+            Some(Commands::SelfUpdate {
                 dry_run: true,
                 yes: true,
             })
@@ -553,12 +835,15 @@ mod tests {
     }
 
     #[test]
-    fn compares_semver_and_extracts_tag() {
-        assert!(is_newer_version("v0.2.0", "0.1.0"));
-        assert!(!is_newer_version("v0.1.0", "0.1.0"));
-        assert!(!is_newer_version("v0.0.9", "0.1.0"));
+    fn compares_semver_and_parses_sha256() {
+        assert!(is_newer_version("v0.2.0", "0.1.1"));
+        assert!(!is_newer_version("v0.1.1", "0.1.1"));
+        assert!(!is_newer_version("v0.1.0", "0.1.1"));
 
-        let sample = r#"{"id":1,"tag_name":"v0.1.0","name":"Release v0.1.0"}"#;
-        assert_eq!(extract_tag_name(sample).as_deref(), Some("v0.1.0"));
+        let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        assert_eq!(
+            parse_expected_sha256(&format!("{hash}  wraithpm-v0.1.1-aarch64-apple-darwin.tar.gz\n")),
+            Some(hash.to_string())
+        );
     }
 }

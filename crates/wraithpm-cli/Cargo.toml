@@ -14,3 +14,4 @@ wraithpm-router = { path = "../wraithpm-router" }
 wraithpm-scan = { path = "../wraithpm-scan" }
 clap = { version = "4", features = ["derive"] }
 anyhow.workspace = true
+serde_json.workspace = true

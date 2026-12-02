@@ -1,6 +1,6 @@
 # WraithPM (`wpm`)
 
-Multi-ecosystem package router and health tool written in Rust (`v0.1.1`).
+Multi-ecosystem package router and health tool written in Rust (`v0.1.2`).
 
 `wpm` probes available package managers across ecosystems (`cargo-binstall`, `brew`, `npm`, and `pip` with `uv` support), scores and ranks candidate plans for installation, updates, and removal, previews actions safely with `--dry-run`, and inspects duplicate package installations via `health`.
 
@@ -18,13 +18,13 @@ Multi-ecosystem package router and health tool written in Rust (`v0.1.1`).
 ### Quick Install Script
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.1/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.2/install.sh | bash
 ```
 
 Supported environment variables for `install.sh`:
 
 * `WRAITHPM_INSTALL_DIR`: Target installation directory (default: `/usr/local/bin`).
-* `WRAITHPM_VERSION`: Release tag or branch to install (default: `v0.1.1`).
+* `WRAITHPM_VERSION`: Release tag or branch to install (default: `v0.1.2`).
 * `WRAITHPM_REPO`: GitHub `owner/repo` slug (default: `hchunhei81-cyber/wraithpm`).
 
 ### Build from Source
