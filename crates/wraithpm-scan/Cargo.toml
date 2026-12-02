@@ -1,0 +1,11 @@
+[package]
+name = "wraithpm-scan"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+wraithpm-core = { path = "../wraithpm-core" }
+serde.workspace = true
+serde_json.workspace = true
+jwalk = "0.8"
+rayon = "1"
