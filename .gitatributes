@@ -1,0 +1,19 @@
+# Auto detect text files and perform LF normalization on checkout/commit
+* text=auto eol=lf
+
+# Explicitly declare text/code files to avoid binary misdetection
+*.rs text diff=rust
+*.toml text
+*.md text
+*.json text
+*.lock text
+*.sh text eol=lf
+
+# Explicitly declare binary files
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff2 binary
