@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WraithPM (wpm) — Multi-Ecosystem Package Router &amp; Health Tool</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header" id="site-header">
+    <div class="nav-inner">
+      <a class="brand-link" href="#top" id="brand-link">
+        <span class="mono">wraithpm</span>
+        <span class="brand-badge">v0.1.0</span>
+      </a>
+
+      <nav class="nav-menu" id="nav-menu" aria-label="Primary Navigation">
+        <a href="#workflow" data-i18n="navWorkflow">Workflow</a>
+        <a href="#features" data-i18n="navFeatures">Features</a>
+        <a href="#architecture" data-i18n="navArchitecture">Architecture</a>
+        <a href="#replay" data-i18n="navReplay">Dry-Run</a>
+        <a href="#roadmap" data-i18n="navRoadmap">Roadmap</a>
+        <a href="#docs" class="nav-pill" id="docs-nav-link" data-i18n="navDocs">Docs</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="lang-switch" id="lang-switch" aria-label="Switch language">中文</button>
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">Light</button>
+        <button type="button" class="mobile-trigger" id="mobile-trigger" aria-label="Toggle menu" aria-expanded="false">
+          <span></span>
+          <span></span>
+          <span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="landing-view">
+    <section class="hero-section" id="top">
+      <div>
+        <div class="release-pill" id="hero-pill">v0.1.0 RELEASED // RUST WORKSPACE</div>
+        <div class="hero-kicker" id="hero-kicker">MULTI-ECOSYSTEM PACKAGE ROUTER</div>
+        <h1 class="hero-title" id="hero-title">Route every package to the <span>fastest artifact</span>.</h1>
+        <p class="hero-desc" id="hero-desc">
+          WraithPM (wpm) probes cargo-binstall, brew, npm, and pip/uv concurrently, scores plans by end-to-end execution speed, previews actions via --dry-run, and cleans older duplicate package versions.
+        </p>
+
+        <div class="hero-cta-row">
+          <a class="btn btn-primary" href="#quickstart" id="cta-install">Install v0.1.0</a>
+          <a class="btn btn-outline-purple" href="#replay" id="cta-replay">Interactive Dry-Run</a>
+          <a class="btn" href="https://github.com/hchunhei81-cyber/wraithpm/releases/tag/v0.1.0" target="_blank" rel="noreferrer" id="cta-release">GitHub Release</a>
+        </div>
+
+        <div class="hero-tags" id="hero-tags">
+          <span><b>TARGET</b> aarch64-apple-darwin</span>
+          <span><b>MODES</b> -I / -U / rm / health</span>
+          <span><b>SAFETY</b> argv + --dry-run</span>
+        </div>
+      </div>
+
+      <div class="panel-box terminal-window">
+        <div class="terminal-topbar">
+          <span class="terminal-dots"><i></i><i></i><i></i></span>
+          <span id="hero-term-title">wpm v0.1.0 // routing preview</span>
+          <span class="terminal-status-badge" id="hero-term-badge">SCORE 990</span>
+        </div>
+        <pre class="terminal-body" id="hero-terminal-output"></pre>
+        <div class="terminal-footbar">
+          <span>wraithpm-router + wraithpm-providers</span>
+          <span>v0.1.0</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="metrics-strip">
+      <div class="metrics-grid" id="metrics-grid"></div>
+    </div>
+
+    <section class="page-section" id="workflow">
+      <div class="section-head">
+        <div class="section-kicker" id="workflow-kicker">EXECUTION FLOW</div>
+        <h2 id="workflow-title">From package query to clean cleanup in four steps</h2>
+        <p id="workflow-desc">Concurrent provider discovery, deterministic score ranking, dry-run command preview, and safe duplicate cleanup.</p>
+      </div>
+      <div class="flow-grid" id="flow-grid"></div>
+    </section>
+
+    <section class="page-section section-band" id="features">
+      <div class="section-inner">
+        <div class="section-head">
+          <div class="section-kicker" id="features-kicker">CAPABILITIES</div>
+          <h2 id="features-title">Built for speed, predictability, and disk hygiene</h2>
+          <p id="features-desc">Filter capabilities across multi-provider routing, CLI flags, release packaging, and duplicate cache inspection.</p>
+        </div>
+
+        <div class="feature-bar">
+          <input type="search" class="feature-search" id="feature-search" placeholder="Search capabilities (e.g. brew, dry-run, health)..." />
+          <span class="feature-count" id="feature-count">6 / 6</span>
+        </div>
+
+        <div class="feature-grid" id="feature-grid"></div>
+      </div>
+    </section>
+
+    <section class="page-section" id="architecture">
+      <div class="section-head">
+        <div class="section-kicker" id="arch-kicker">WORKSPACE ARCHITECTURE</div>
+        <h2 id="arch-title">Five crates with clear boundaries</h2>
+        <p id="arch-desc">Click any layer in the workspace stack to inspect its responsibilities, types, and runtime role.</p>
+      </div>
+
+      <div class="arch-layout">
+        <div class="arch-stack" id="arch-stack"></div>
+        <div class="arch-detail-card" id="arch-detail"></div>
+      </div>
+    </section>
+
+    <section class="page-section section-band" id="replay">
+      <div class="section-inner">
+        <div class="section-head">
+          <div class="section-kicker" id="replay-kicker">INTERACTIVE SANDBOX</div>
+          <h2 id="replay-title">Dry-run command &amp; health replay</h2>
+          <p id="replay-desc">Step through realistic wpm v0.1.0 outputs for install routing, package removal, and duplicate health checks.</p>
+        </div>
+
+        <div class="panel-box replay-box">
+          <div class="terminal-topbar">
+            <span class="terminal-dots"><i></i><i></i><i></i></span>
+            <span id="replay-scenario-label">wpm -I ripgrep --dry-run</span>
+            <span class="terminal-status-badge" id="replay-step-badge">STEP 0 / 0</span>
+          </div>
+          <pre class="terminal-body replay-screen" id="replay-output"></pre>
+          <div class="replay-toolbar">
+            <button type="button" class="btn btn-primary" id="replay-next">Next Line</button>
+            <button type="button" class="btn" id="replay-all">Show Full</button>
+            <button type="button" class="btn" id="replay-switch">Switch Scenario</button>
+            <button type="button" class="btn" id="replay-reset">Reset</button>
+            <span class="replay-hint" id="replay-hint">Scenario 1/3: Install ripgrep</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page-section" id="roadmap">
+      <div class="section-head">
+        <div class="section-kicker" id="roadmap-kicker">RELEASE &amp; ROADMAP</div>
+        <h2 id="roadmap-title">v0.1.0 baseline and upcoming milestones</h2>
+        <p id="roadmap-desc">Track completed release items and upcoming improvements to CLI ergonomics and provider coverage.</p>
+      </div>
+      <div class="roadmap-list" id="roadmap-list"></div>
+    </section>
+
+    <section class="page-section" id="quickstart">
+      <div class="quickstart-card">
+        <div>
+          <div class="section-kicker" id="qs-kicker">QUICK START</div>
+          <h2 id="qs-title">Install wpm v0.1.0</h2>
+          <p id="qs-desc">
+            Uses prebuilt release tarballs when available and falls back to cargo build --release automatically.
+          </p>
+        </div>
+        <div class="cmd-stack" id="cmd-stack"></div>
+      </div>
+    </section>
+  </main>
+
+  <section class="page-section" id="docs-view" hidden>
+    <div class="section-head">
+      <div class="section-kicker" id="doc-kicker">REFERENCE DOCUMENTATION</div>
+      <h2 id="doc-title">WraithPM (wpm) v0.1.0 Manual</h2>
+      <p id="doc-desc">Concise reference for CLI subcommands, flag placement, provider scoring, and install script variables.</p>
+    </div>
+
+    <div class="doc-grid-cards" id="doc-cards"></div>
+
+    <div class="hero-cta-row">
+      <button type="button" class="btn btn-primary" id="back-to-landing">Back to Overview</button>
+    </div>
+  </section>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div>
+        <strong class="mono footer-brand">wraithpm v0.1.0</strong>
+        <span id="footer-copy"> — Multi-ecosystem package router and health tool in Rust.</span>
+      </div>
+      <div class="footer-links">
+        <a href="#docs" id="footer-docs-link">Documentation</a>
+        <a href="https://github.com/hchunhei81-cyber/wraithpm" target="_blank" rel="noreferrer">GitHub</a>
+        <a href="https://github.com/hchunhei81-cyber/wraithpm/releases/tag/v0.1.0" target="_blank" rel="noreferrer">v0.1.0 Assets</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast-banner" id="toast-banner" role="status" aria-live="polite"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
