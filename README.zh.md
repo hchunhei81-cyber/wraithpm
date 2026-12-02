@@ -1,36 +1,46 @@
 # WraithPM (`wpm`)
 
-面向多包管理生态的命令行路由与健康检查工具（当前版本：`v0.1.2`）。
-
-`wpm` 会对多套生态 Provider（`cargo-binstall`、`brew`、`npm` 以及支持 `uv` 的 `pip`）进行探测与打分排序，统一生成安装、更新与卸载计划，支持通过 `--dry-run` 安全预演，并提供 `health` 命令扫描与清理重复安装的旧版本包。
+WraithPM 是一款以 Rust 编写的多生态包管理器路由与健康检查命令行工具（当前版本：`v0.1.1`）。它会发现系统中可用的包管理器后端、为安装候选方案排序，并扫描常见包缓存中的重复版本。可使用 `--dry-run` 在执行前预览支持的操作。
 
 ## 工作区结构
 
-* `crates/wraithpm-cli`：命令行入口（`wpm`）与子命令调度。
-* `crates/wraithpm-core`：核心数据结构、打分排序逻辑与重复项清理辅助函数。
-* `crates/wraithpm-router`：候选路由与最优 Provider 选择。
-* `crates/wraithpm-providers`：内置 Provider 实现（`cargo-binstall`、`brew`、`npm`、`pip` / `uv`）。
-* `crates/wraithpm-scan`：包与目录扫描相关工具。
-* `install.sh`：安装脚本，优先下载对应平台的预编译 Release 压缩包，若无对应资产则自动回退到 `cargo build --release` 从源码构建。
+* `crates/wraithpm-cli`：`wpm` 命令行入口。
+* `crates/wraithpm-core`：共享 Provider Trait、包候选项、安装计划、产物类型与错误类型。
+* `crates/wraithpm-router`：确定性安装计划排序与选择。
+* `crates/wraithpm-providers`：内置包管理器 Provider。
+* `crates/wraithpm-scan`：包目录扫描与重复版本检测。
 
-## 安装方式
+## 支持的 Provider
 
-### 一键安装脚本
+CLI 内置以下 Provider：
+
+* Rust：`cargo-binstall`、`cargo-install`
+* Homebrew：`brew`
+* Go：`go`
+* Python：`uv`、`pip`、`pipx`
+* JavaScript：`npm`、`pnpm`、`bun`
+* GitHub CLI 扩展：`gh-ext`
+
+只有所需命令行工具已安装的 Provider 才会参与操作。可用 `--provider` 仅允许指定 Provider ID，或用 `--exclude` 排除 Provider。
+
+## 安装
+
+### 安装脚本
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.2/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.1/install.sh | bash
 ```
 
-可设置的环境变量：
+安装脚本支持以下环境变量：
 
-* `WRAITHPM_INSTALL_DIR`：二进制安装目录（默认 `/usr/local/bin`）。
-* `WRAITHPM_VERSION`：目标版本号或分支标签（默认 `v0.1.2`）。
-* `WRAITHPM_REPO`：GitHub 仓库路径（默认 `hchunhei81-cyber/wraithpm`）。
+* `WRAITHPM_INSTALL_DIR`：目标安装目录（默认：`/usr/local/bin`）。
+* `WRAITHPM_VERSION`：要安装的 Release 标签（默认：`v0.1.1`）。
+* `WRAITHPM_REPO`：GitHub 仓库路径（默认：`hchunhei81-cyber/wraithpm`）。
 
 ### 从源码构建
 
 ```bash
-cargo build --release --manifest-path Cargo.toml -p wraithpm-cli
+cargo build --release -p wraithpm-cli
 ./target/release/wpm --version
 ```
 
@@ -40,39 +50,68 @@ cargo build --release --manifest-path Cargo.toml -p wraithpm-cli
 Usage: wpm [OPTIONS] [COMMAND]
 
 Commands:
-  install  Install a package
-  update   Update a package
-  rm       Remove / uninstall a package
-  health   Scan duplicate packages and optionally remove older versions
-  help     Print this message or the help of the given subcommand(s)
+  install       安装软件包
+  update        更新软件包
+  rm            移除 / 卸载软件包
+  health        扫描重复包并可选择删除旧版本
+  check-update  检查 GitHub Releases 中是否有新版 wpm
+  self-update   下载并安装最新的 wpm Release 二进制文件
 
 Options:
-  -I, --install <PACKAGE>  Install a package
-  -U, --update <PACKAGE>   Update a package
-      --dry-run            Preview actions without executing commands or deleting files
-  -y, --yes                Skip confirmation prompts
-  -h, --help               Print help
-  -V, --version            Print version
+  -I, --install <PACKAGE>     安装软件包
+  -U, --update <PACKAGE>      更新软件包
+      --provider <PROVIDERS>  限定 Provider ID（逗号分隔）
+      --exclude <EXCLUDE>     排除 Provider ID（逗号分隔）
+      --dry-run               预览操作，不执行命令或删除文件
+  -y, --yes                   跳过确认提示
 ```
 
 ### 常用示例
 
 ```bash
-# 预演安装路由与命令选择
+# 预览自动路由结果
 wpm -I ripgrep --dry-run
 
-# 预演更新与卸载（顶层选项需写在子命令之前）
-wpm -U fd --dry-run
-wpm --dry-run rm fd
+# 仅使用指定后端安装
+wpm --provider brew,cargo-binstall install ripgrep --dry-run
 
-# 扫描重复包并预演或执行清理
-wpm --dry-run health
-wpm health --clean -y
+# 更新或卸载软件包
+wpm update fd --dry-run
+wpm rm fd --dry-run
+
+# 扫描重复包目录；删除前先预览清理计划
+wpm health
+wpm health --clean --dry-run
+wpm health --clean --yes
+
+# 检查并安装更新版 WraithPM
+wpm check-update
+wpm self-update --dry-run
 ```
 
-## 开发与测试
+## Provider 配置
+
+WraithPM 可选读取 `~/.config/wraithpm/config.json`。`disabled_providers` 用于禁用 Provider，`provider_bonus` 为相应 Provider 的安装计划增加分数：
+
+```json
+{
+  "disabled_providers": ["pip"],
+  "provider_bonus": {
+    "brew": 25
+  }
+}
+```
+
+命令行排除项会与配置中的禁用 Provider 合并。`--provider` 还可进一步限制参与安装路由的 Provider。
+
+## 健康检查扫描
+
+`wpm health` 会检查当前用户主目录下常见的 Cargo、pip、uv、npm 与 Go 包目录/缓存。使用 `--clean` 可在确认后删除重复项中的旧目录；使用 `--dry-run` 可先预览清理计划。
+
+## 开发
 
 ```bash
+cargo check --workspace
 cargo clippy --workspace --all-targets
 cargo test --workspace
 cargo build --workspace --release

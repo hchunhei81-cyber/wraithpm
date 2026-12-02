@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO="${WRAITHPM_REPO:-hchunhei81-cyber/wraithpm}"
-VERSION="${WRAITHPM_VERSION:-v0.1.0}"
+VERSION="${WRAITHPM_VERSION:-v0.1.1}"
 INSTALL_DIR="${WRAITHPM_INSTALL_DIR:-/usr/local/bin}"
 TMP_DIR=""
 

@@ -1,36 +1,46 @@
 # WraithPM (`wpm`)
 
-Multi-ecosystem package router and health tool written in Rust (`v0.1.2`).
+WraithPM is a Rust command-line package router and health tool (`v0.1.1`). It discovers installed package-manager backends, ranks available installation plans, and scans common package caches for duplicate versions. Use `--dry-run` to preview supported actions before they run.
 
-`wpm` probes available package managers across ecosystems (`cargo-binstall`, `brew`, `npm`, and `pip` with `uv` support), scores and ranks candidate plans for installation, updates, and removal, previews actions safely with `--dry-run`, and inspects duplicate package installations via `health`.
+## Workspace
 
-## Workspace Layout
+* `crates/wraithpm-cli`: `wpm` command-line interface.
+* `crates/wraithpm-core`: shared provider trait, package candidates, install plans, artifact types, and errors.
+* `crates/wraithpm-router`: deterministic plan ranking and selection.
+* `crates/wraithpm-providers`: built-in package-manager providers.
+* `crates/wraithpm-scan`: package-directory scanning and duplicate detection.
 
-* `crates/wraithpm-cli`: Command-line interface (`wpm`) and subcommand dispatch.
-* `crates/wraithpm-core`: Core types, scoring/ranking helpers, and duplicate cleanup logic.
-* `crates/wraithpm-router`: Candidate routing and provider selection.
-* `crates/wraithpm-providers`: Built-in providers (`cargo-binstall`, `brew`, `npm`, `pip` / `uv`).
-* `crates/wraithpm-scan`: Filesystem and package cache scanning utilities.
-* `install.sh`: Installer script that downloads prebuilt release archives when available and falls back to `cargo build --release`.
+## Supported providers
+
+The CLI includes providers for:
+
+* Rust: `cargo-binstall`, `cargo-install`
+* Homebrew: `brew`
+* Go: `go`
+* Python: `uv`, `pip`, `pipx`
+* JavaScript: `npm`, `pnpm`, `bun`
+* GitHub CLI extensions: `gh-ext`
+
+Only providers whose required command-line tools are available are used. Use `--provider` to allow only selected provider IDs, or `--exclude` to omit providers.
 
 ## Installation
 
-### Quick Install Script
+### Install script
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.2/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.1/install.sh | bash
 ```
 
-Supported environment variables for `install.sh`:
+The installer accepts these environment variables:
 
-* `WRAITHPM_INSTALL_DIR`: Target installation directory (default: `/usr/local/bin`).
-* `WRAITHPM_VERSION`: Release tag or branch to install (default: `v0.1.2`).
-* `WRAITHPM_REPO`: GitHub `owner/repo` slug (default: `hchunhei81-cyber/wraithpm`).
+* `WRAITHPM_INSTALL_DIR`: destination directory (default: `/usr/local/bin`).
+* `WRAITHPM_VERSION`: release tag to install (default: `v0.1.1`).
+* `WRAITHPM_REPO`: GitHub repository slug (default: `hchunhei81-cyber/wraithpm`).
 
-### Build from Source
+### Build from source
 
 ```bash
-cargo build --release --manifest-path Cargo.toml -p wraithpm-cli
+cargo build --release -p wraithpm-cli
 ./target/release/wpm --version
 ```
 
@@ -40,39 +50,68 @@ cargo build --release --manifest-path Cargo.toml -p wraithpm-cli
 Usage: wpm [OPTIONS] [COMMAND]
 
 Commands:
-  install  Install a package
-  update   Update a package
-  rm       Remove / uninstall a package
-  health   Scan duplicate packages and optionally remove older versions
-  help     Print this message or the help of the given subcommand(s)
+  install       Install a package
+  update        Update a package
+  rm            Remove / uninstall a package
+  health        Scan duplicate packages and optionally remove older versions
+  check-update  Check GitHub Releases for a newer wpm version
+  self-update   Download and install the latest wpm release binary
 
 Options:
-  -I, --install <PACKAGE>  Install a package
-  -U, --update <PACKAGE>   Update a package
-      --dry-run            Preview actions without executing commands or deleting files
-  -y, --yes                Skip confirmation prompts
-  -h, --help               Print help
-  -V, --version            Print version
+  -I, --install <PACKAGE>     Install a package
+  -U, --update <PACKAGE>     Update a package
+      --provider <PROVIDERS> Restrict routing to provider IDs (comma-separated)
+      --exclude <EXCLUDE>    Exclude provider IDs (comma-separated)
+      --dry-run              Preview actions without executing or deleting
+  -y, --yes                  Skip confirmation prompts
 ```
 
 ### Examples
 
 ```bash
-# Preview installation routing and command selection
+# Preview automatic provider selection
 wpm -I ripgrep --dry-run
 
-# Preview updates and removal (place top-level options before subcommands)
-wpm -U fd --dry-run
-wpm --dry-run rm fd
+# Restrict installation to selected backends
+wpm --provider brew,cargo-binstall install ripgrep --dry-run
 
-# Scan duplicate packages and preview or run cleanup
-wpm --dry-run health
-wpm health --clean -y
+# Update or uninstall a package
+wpm update fd --dry-run
+wpm rm fd --dry-run
+
+# Scan duplicate package directories; preview cleanup before deleting
+wpm health
+wpm health --clean --dry-run
+wpm health --clean --yes
+
+# Check for and install a newer WraithPM release
+wpm check-update
+wpm self-update --dry-run
 ```
 
-## Development & Verification
+## Provider configuration
+
+WraithPM optionally reads `~/.config/wraithpm/config.json`. `disabled_providers` excludes providers, while `provider_bonus` adds a score adjustment to matching provider plans:
+
+```json
+{
+  "disabled_providers": ["pip"],
+  "provider_bonus": {
+    "brew": 25
+  }
+}
+```
+
+CLI exclusions and configured disabled providers are combined. An explicit `--provider` filter can further restrict the providers used for installation.
+
+## Health scan
+
+`wpm health` checks common Cargo, pip, uv, npm, and Go package/cache directories under the current user's home directory. `--clean` removes older duplicate directories after confirmation; use `--dry-run` to preview the proposed cleanup.
+
+## Development
 
 ```bash
+cargo check --workspace
 cargo clippy --workspace --all-targets
 cargo test --workspace
 cargo build --workspace --release

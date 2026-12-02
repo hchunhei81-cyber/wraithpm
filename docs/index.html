@@ -15,7 +15,7 @@
     <div class="nav-inner">
       <a class="brand-link" href="#top" id="brand-link">
         <span class="mono">wraithpm</span>
-        <span class="brand-badge">v0.1.0</span>
+        <span class="brand-badge">v0.1.1</span>
       </a>
 
       <nav class="nav-menu" id="nav-menu" aria-label="Primary Navigation">
@@ -42,36 +42,36 @@
   <main id="landing-view">
     <section class="hero-section" id="top">
       <div>
-        <div class="release-pill" id="hero-pill">v0.1.0 RELEASED // RUST WORKSPACE</div>
+        <div class="release-pill" id="hero-pill">v0.1.1 RELEASED // RUST WORKSPACE</div>
         <div class="hero-kicker" id="hero-kicker">MULTI-ECOSYSTEM PACKAGE ROUTER</div>
         <h1 class="hero-title" id="hero-title">Route every package to the <span>fastest artifact</span>.</h1>
         <p class="hero-desc" id="hero-desc">
-          WraithPM (wpm) probes cargo-binstall, brew, npm, and pip/uv concurrently, scores plans by end-to-end execution speed, previews actions via --dry-run, and cleans older duplicate package versions.
+          WraithPM (wpm) discovers available package-manager providers, ranks installation plans, supports provider filters and dry-run previews, scans duplicate package versions, and can check for or install WraithPM updates.
         </p>
 
         <div class="hero-cta-row">
-          <a class="btn btn-primary" href="#quickstart" id="cta-install">Install v0.1.0</a>
+          <a class="btn btn-primary" href="#quickstart" id="cta-install">Install v0.1.1</a>
           <a class="btn btn-outline-purple" href="#replay" id="cta-replay">Interactive Dry-Run</a>
-          <a class="btn" href="https://github.com/hchunhei81-cyber/wraithpm/releases/tag/v0.1.0" target="_blank" rel="noreferrer" id="cta-release">GitHub Release</a>
+          <a class="btn" href="https://github.com/hchunhei81-cyber/wraithpm/releases/tag/v0.1.1" target="_blank" rel="noreferrer" id="cta-release">GitHub Release</a>
         </div>
 
         <div class="hero-tags" id="hero-tags">
           <span><b>TARGET</b> aarch64-apple-darwin</span>
-          <span><b>MODES</b> -I / -U / rm / health</span>
-          <span><b>SAFETY</b> argv + --dry-run</span>
+          <span><b>MODES</b> install / update / rm / health</span>
+          <span><b>FILTERS</b> --provider / --exclude</span>
         </div>
       </div>
 
       <div class="panel-box terminal-window">
         <div class="terminal-topbar">
           <span class="terminal-dots"><i></i><i></i><i></i></span>
-          <span id="hero-term-title">wpm v0.1.0 // routing preview</span>
+          <span id="hero-term-title">wpm v0.1.1 // routing preview</span>
           <span class="terminal-status-badge" id="hero-term-badge">SCORE 990</span>
         </div>
         <pre class="terminal-body" id="hero-terminal-output"></pre>
         <div class="terminal-footbar">
           <span>wraithpm-router + wraithpm-providers</span>
-          <span>v0.1.0</span>
+          <span>v0.1.1</span>
         </div>
       </div>
     </section>
@@ -84,7 +84,7 @@
       <div class="section-head">
         <div class="section-kicker" id="workflow-kicker">EXECUTION FLOW</div>
         <h2 id="workflow-title">From package query to clean cleanup in four steps</h2>
-        <p id="workflow-desc">Concurrent provider discovery, deterministic score ranking, dry-run command preview, and safe duplicate cleanup.</p>
+        <p id="workflow-desc">Provider discovery, deterministic plan ranking, dry-run command preview, and duplicate cleanup.</p>
       </div>
       <div class="flow-grid" id="flow-grid"></div>
     </section>
@@ -94,7 +94,7 @@
         <div class="section-head">
           <div class="section-kicker" id="features-kicker">CAPABILITIES</div>
           <h2 id="features-title">Built for speed, predictability, and disk hygiene</h2>
-          <p id="features-desc">Filter capabilities across multi-provider routing, CLI flags, release packaging, and duplicate cache inspection.</p>
+          <p id="features-desc">Explore provider routing, configuration, self-updates, and duplicate package inspection.</p>
         </div>
 
         <div class="feature-bar">
@@ -124,7 +124,7 @@
         <div class="section-head">
           <div class="section-kicker" id="replay-kicker">INTERACTIVE SANDBOX</div>
           <h2 id="replay-title">Dry-run command &amp; health replay</h2>
-          <p id="replay-desc">Step through realistic wpm v0.1.0 outputs for install routing, package removal, and duplicate health checks.</p>
+          <p id="replay-desc">Step through example wpm v0.1.1 output for installation routing, provider filters, and duplicate health checks.</p>
         </div>
 
         <div class="panel-box replay-box">
@@ -148,8 +148,8 @@
     <section class="page-section" id="roadmap">
       <div class="section-head">
         <div class="section-kicker" id="roadmap-kicker">RELEASE &amp; ROADMAP</div>
-        <h2 id="roadmap-title">v0.1.0 baseline and upcoming milestones</h2>
-        <p id="roadmap-desc">Track completed release items and upcoming improvements to CLI ergonomics and provider coverage.</p>
+        <h2 id="roadmap-title">WraithPM v0.1.1 — current capabilities</h2>
+        <p id="roadmap-desc">The current release includes expanded provider coverage, configurable routing, and verified self-updates.</p>
       </div>
       <div class="roadmap-list" id="roadmap-list"></div>
     </section>
@@ -158,7 +158,7 @@
       <div class="quickstart-card">
         <div>
           <div class="section-kicker" id="qs-kicker">QUICK START</div>
-          <h2 id="qs-title">Install wpm v0.1.0</h2>
+          <h2 id="qs-title">Install wpm v0.1.1</h2>
           <p id="qs-desc">
             Uses prebuilt release tarballs when available and falls back to cargo build --release automatically.
           </p>
@@ -171,8 +171,8 @@
   <section class="page-section" id="docs-view" hidden>
     <div class="section-head">
       <div class="section-kicker" id="doc-kicker">REFERENCE DOCUMENTATION</div>
-      <h2 id="doc-title">WraithPM (wpm) v0.1.0 Manual</h2>
-      <p id="doc-desc">Concise reference for CLI subcommands, flag placement, provider scoring, and install script variables.</p>
+      <h2 id="doc-title">WraithPM (wpm) v0.1.1 Manual</h2>
+      <p id="doc-desc">Reference for CLI commands, provider filters, user configuration, and self-updates.</p>
     </div>
 
     <div class="doc-grid-cards" id="doc-cards"></div>
@@ -185,13 +185,13 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <div>
-        <strong class="mono footer-brand">wraithpm v0.1.0</strong>
+        <strong class="mono footer-brand">wraithpm v0.1.1</strong>
         <span id="footer-copy"> — Multi-ecosystem package router and health tool in Rust.</span>
       </div>
       <div class="footer-links">
         <a href="#docs" id="footer-docs-link">Documentation</a>
         <a href="https://github.com/hchunhei81-cyber/wraithpm" target="_blank" rel="noreferrer">GitHub</a>
-        <a href="https://github.com/hchunhei81-cyber/wraithpm/releases/tag/v0.1.0" target="_blank" rel="noreferrer">v0.1.0 Assets</a>
+        <a href="https://github.com/hchunhei81-cyber/wraithpm/releases/tag/v0.1.1" target="_blank" rel="noreferrer">v0.1.1 Assets</a>
       </div>
     </div>
   </footer>

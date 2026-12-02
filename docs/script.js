@@ -4,27 +4,26 @@
   const SITE_DATA = {
     en: {
       langBtn: "中文",
-      pill: "v0.1.0 RELEASED // RUST WORKSPACE",
+      pill: "v0.1.1 RELEASED // RUST WORKSPACE",
       kicker: "MULTI-ECOSYSTEM PACKAGE ROUTER",
       titleHtml: "Route every package to the <span>fastest artifact</span>.",
-      desc: "WraithPM (wpm) probes cargo-binstall, brew, npm, and pip/uv concurrently, scores plans by end-to-end execution speed, previews actions via --dry-run, and cleans older duplicate package versions.",
-      ctaInstall: "Install v0.1.0",
+      desc: "WraithPM (wpm) discovers available package-manager providers, ranks installation plans, supports provider filters and dry-run previews, scans duplicate package versions, and can check for or install WraithPM updates.",
+      ctaInstall: "Install v0.1.1",
       ctaReplay: "Interactive Dry-Run",
       ctaRelease: "GitHub Release",
       tags: [
         { k: "TARGET", v: "aarch64-apple-darwin" },
-        { k: "MODES", v: "-I / -U / rm / health" },
-        { k: "SAFETY", v: "argv + --dry-run" }
+        { k: "MODES", v: "install / update / rm / health" },
+        { k: "FILTERS", v: "--provider / --exclude" }
       ],
-      termTitle: "wpm v0.1.0 // routing preview",
+      termTitle: "wpm v0.1.1 // routing preview",
       termBadge: "SCORE 990",
       heroLines: [
         { cls: "term-purple", text: "$ wpm -I ripgrep --dry-run" },
-        { cls: "term-muted", text: "Collecting ripgrep metadata across providers..." },
-        { cls: "term-white", text: "  [candidate] brew -> score=990 (Homebrew PrebuiltBinary, 1 dep)" },
-        { cls: "term-white", text: "  [candidate] npm  -> score=500 (Global npm CLI package)" },
-        { cls: "term-white", text: "  [candidate] pip  -> score=500 (Python package via pip3)" },
-        { cls: "term-purple", text: "[winner] brew (score=990): brew install ripgrep" },
+        { cls: "term-muted", text: "Checking available providers for ripgrep..." },
+        { cls: "term-white", text: "  [candidate] brew -> score=990 (Homebrew bottle, 1 dependency)" },
+        { cls: "term-white", text: "  [candidate] cargo-binstall -> score=1000 (prebuilt binary)" },
+        { cls: "term-purple", text: "[winner] cargo-binstall (score=1000): cargo binstall ripgrep" },
         { cls: "term-muted", text: "[dry-run] skipped execution" }
       ],
       nav: {
@@ -36,18 +35,18 @@
         navDocs: "Docs"
       },
       metrics: [
-        { val: "4", label: "Ecosystem Providers" },
+        { val: "11", label: "Built-in Providers" },
         { val: "1000", label: "Prebuilt Base Score" },
         { val: "5", label: "Workspace Crates" },
-        { val: "v0.1.0", label: "Verified Release" }
+        { val: "v0.1.1", label: "Current Release" }
       ],
       workflow: {
         kicker: "EXECUTION FLOW",
         title: "From package query to clean cleanup in four steps",
-        desc: "Concurrent provider discovery, deterministic score ranking, dry-run command preview, and safe duplicate cleanup.",
+        desc: "Provider discovery, deterministic plan ranking, dry-run command preview, and duplicate cleanup.",
         steps: [
-          { num: "01", chip: "PROBE", title: "Probe Providers", desc: "Queries available backends in parallel without shell string interpolation.", cmd: "wpm -I ripgrep --dry-run", active: true },
-          { num: "02", chip: "SCORE", title: "Rank & Select", desc: "Scores prebuilt artifacts above script and source builds with dependency penalties.", cmd: "score = base - deps * 10", active: false },
+          { num: "01", chip: "PROBE", title: "Probe Providers", desc: "Checks installed backends and builds plans for providers that can handle the package.", cmd: "wpm -I ripgrep --dry-run", active: true },
+          { num: "02", chip: "SCORE", title: "Rank & Select", desc: "Ranks plans by provider score and applies any configured provider bonus.", cmd: "score + provider bonus", active: false },
           { num: "03", chip: "PLAN", title: "Preview or Run", desc: "Prints exact argv plans under --dry-run or executes install, update, and rm.", cmd: "wpm -U fd --dry-run", active: false },
           { num: "04", chip: "HEALTH", title: "Audit Duplicates", desc: "Keeps newest duplicate entries and marks older copies reclaimable.", cmd: "wpm --dry-run health", active: true }
         ]
@@ -55,15 +54,15 @@
       features: {
         kicker: "CAPABILITIES",
         title: "Built for speed, predictability, and disk hygiene",
-        desc: "Filter capabilities across multi-provider routing, CLI flags, release packaging, and duplicate cache inspection.",
+        desc: "Explore provider routing, configuration, self-updates, and duplicate package inspection.",
         searchPlaceholder: "Search capabilities (e.g. brew, dry-run, health)...",
         items: [
-          { id: "01", title: "Multi-Provider Routing", desc: "Coordinates cargo-binstall, brew, npm, and pip (with uv detection) for install, update, and uninstall plans.", tag: "ACTIVE" },
+          { id: "01", title: "Multi-Provider Routing", desc: "Includes 11 providers for Rust, Homebrew, Go, Python, JavaScript, and GitHub CLI extensions.", tag: "ACTIVE" },
           { id: "02", title: "Artifact-Aware Scoring", desc: "Ranks prebuilt binaries highest (1000 base), script installs next (500), and source builds lower, adjusted by dependency count.", tag: "CORE" },
-          { id: "03", title: "Safe Dry-Run Preview", desc: "Inspect candidate scores, winning commands, and cleanup targets without mutating system packages or files.", tag: "SAFE" },
+          { id: "03", title: "Dry-Run Preview", desc: "Inspect candidate scores, selected commands, and cleanup targets before execution or deletion.", tag: "PREVIEW" },
           { id: "04", title: "Duplicate Health Cleanup", desc: "Groups duplicate instances, preserves the newest version, and previews or removes older reclaimable entries.", tag: "HEALTH" },
-          { id: "05", title: "Release Archive + Fallback", desc: "install.sh downloads wraithpm-v0.1.0-<target>.tar.gz and falls back cleanly to cargo build --release.", tag: "RELEASED" },
-          { id: "06", title: "Zero-Shell Argv Execution", desc: "Constructs explicit argument arrays for child processes to avoid quoting and shell injection pitfalls.", tag: "SECURITY" }
+          { id: "05", title: "Verified Self-Update", desc: "Checks GitHub Releases and verifies the downloaded archive with SHA-256 before replacing the wpm binary.", tag: "UPDATED" },
+          { id: "06", title: "Provider Filters & Config", desc: "Use --provider, --exclude, disabled_providers, and provider_bonus to control routing.", tag: "CONFIG" }
         ]
       },
       architecture: {
@@ -78,8 +77,8 @@
             name: "wraithpm-cli",
             role: "CLI & subcommands",
             title: "wraithpm-cli (wpm binary)",
-            desc: "Parses -I/--install, -U/--update, rm, health, --dry-run, and -y/--yes flags, dispatches plans, and formats output.",
-            chips: ["clap", "install", "update", "rm", "health"],
+            desc: "Parses install, update, rm, health, check-update, and self-update commands, plus provider filters and dry-run options.",
+            chips: ["install", "update", "health", "check-update", "self-update"],
             path: "crates/wraithpm-cli/src/main.rs"
           },
           {
@@ -88,18 +87,18 @@
             name: "wraithpm-router",
             role: "Scoring & ranking",
             title: "wraithpm-router",
-            desc: "Evaluates candidate plans from providers, applies deterministic scoring rules, and selects the highest-ranked execution plan.",
-            chips: ["Candidate Rank", "ArtifactKind", "ExecutionPlan"],
+            desc: "Ranks installation plans deterministically and selects the highest-scoring candidate.",
+            chips: ["Candidate Rank", "ArtifactKind", "InstallPlan"],
             path: "crates/wraithpm-router/src/lib.rs"
           },
           {
             id: "providers",
             layer: "BACKEND LAYER",
             name: "wraithpm-providers",
-            role: "4 package ecosystems",
+            role: "11 package providers",
             title: "wraithpm-providers",
-            desc: "Exposes default_providers() covering cargo-binstall, brew, npm, and pip/uv with install, update, and uninstall commands.",
-            chips: ["cargo-binstall", "brew", "npm", "pip / uv"],
+            desc: "Exposes default_providers() for Rust, Homebrew, Go, Python, JavaScript, and GitHub CLI extension tools.",
+            chips: ["cargo", "brew", "go", "Python", "Node.js", "gh-ext"],
             path: "crates/wraithpm-providers/src/lib.rs"
           },
           {
@@ -118,8 +117,8 @@
             name: "wraithpm-core",
             role: "Shared domain types",
             title: "wraithpm-core",
-            desc: "Provides shared traits, package metadata structures, cleanup helpers, and error types across the workspace.",
-            chips: ["Provider Trait", "Scoring", "Cleanup Helpers"],
+            desc: "Defines the shared Provider trait, package candidates, install plans, artifact kinds, and errors.",
+            chips: ["Provider Trait", "PackageCandidate", "InstallPlan", "Error"],
             path: "crates/wraithpm-core/src/lib.rs"
           }
         ]
@@ -127,26 +126,25 @@
       replay: {
         kicker: "INTERACTIVE SANDBOX",
         title: "Dry-run command & health replay",
-        desc: "Step through realistic wpm v0.1.0 outputs for install routing, package removal, and duplicate health checks.",
+        desc: "Step through example wpm v0.1.1 output for installation routing, provider filters, and duplicate health checks.",
         nextBtn: "Next Line",
         allBtn: "Show Full",
         switchBtn: "Switch Scenario",
         resetBtn: "Reset",
         scenarios: [
           {
-            cmd: "wpm -I ripgrep --dry-run",
-            hint: "Scenario 1/3: Install ripgrep",
+            cmd: "wpm --provider brew,cargo-binstall -I ripgrep --dry-run",
+            hint: "Scenario 1/3: Install ripgrep using selected providers",
             lines: [
               "[candidate] brew -> score=990 (Homebrew PrebuiltBinary with 1 dependencies) | brew install ripgrep",
-              "[candidate] npm  -> score=500 (Global npm CLI package installation) | npm install -g ripgrep",
-              "[candidate] pip  -> score=500 (Python package installation via pip3) | pip3 install --user ripgrep",
-              "[winner] brew (score=990): brew install ripgrep",
+              "[candidate] cargo-binstall -> score=1000 (prebuilt Rust binary) | cargo binstall ripgrep",
+              "[winner] cargo-binstall (score=1000): cargo binstall ripgrep",
               "[dry-run] skipped execution"
             ]
           },
           {
             cmd: "wpm --dry-run rm fd",
-            hint: "Scenario 2/3: Remove fd (--dry-run before subcommand)",
+            hint: "Scenario 2/3: Preview fd removal",
             lines: [
               "[plan] \"brew\" \"uninstall\" \"fd\"",
               "[dry-run] skipped uninstall for 'fd'"
@@ -158,67 +156,87 @@
             lines: [
               "Scanning package installations for duplicates...",
               "Keeping newest version per duplicate group; marking older entries reclaimable.",
-              "Found 0 reclaimable duplicate directory(ies) (~0 bytes)."
+              "Found 0 duplicate group(s), 0 older instance(s) (~0 bytes)."
             ]
           }
         ]
       },
       roadmap: {
         kicker: "RELEASE & ROADMAP",
-        title: "v0.1.0 baseline and upcoming milestones",
-        desc: "Track completed release items and upcoming improvements to CLI ergonomics and provider coverage.",
+        title: "WraithPM v0.1.1 — current capabilities",
+        desc: "The current release includes expanded provider coverage, configurable routing, and verified self-updates.",
         items: [
-          { phase: "MILESTONE 01", title: "Multi-Crate CLI, Router & Providers", desc: "Implemented install (-I), update (-U), rm, health, and default_providers() for cargo-binstall, brew, npm, and pip/uv.", badge: "SHIPPED" },
-          { phase: "MILESTONE 02", title: "v0.1.0 Release Archive & install.sh", desc: "Published wraithpm-v0.1.0-aarch64-apple-darwin.tar.gz + .sha256 and verified install.sh download and source fallback.", badge: "RELEASED" },
-          { phase: "MILESTONE 03", title: "Post-Subcommand --dry-run & Quiet Probing", desc: "Support trailing --dry-run on rm/health and suppress verbose pip metadata dumps during dry-run probes.", badge: "NEXT UP" }
+          { phase: "ROUTING", title: "11 Built-in Providers", desc: "Route across Rust, Homebrew, Go, Python, JavaScript, and GitHub CLI extension providers.", badge: "AVAILABLE" },
+          { phase: "CONTROL", title: "Provider Filters & Preferences", desc: "Select or exclude provider IDs at the CLI and adjust provider scores in the user config file.", badge: "AVAILABLE" },
+          { phase: "UPDATES", title: "Release Check & Verified Self-Update", desc: "Check GitHub Releases and install a newer binary after validating its SHA-256 checksum.", badge: "AVAILABLE" }
         ]
       },
       quickstart: {
         kicker: "QUICK START",
-        title: "Install wpm v0.1.0",
+        title: "Install wpm v0.1.1",
         desc: "Uses prebuilt release tarballs when available and falls back to cargo build --release automatically.",
         commands: [
-          { label: "Install", cmd: "curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.0/install.sh | bash" },
+          { label: "Install", cmd: "curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.1/install.sh | bash" },
           { label: "Dry-Run", cmd: "wpm -I ripgrep --dry-run" },
           { label: "Health", cmd: "wpm --dry-run health" }
         ]
       },
       docs: {
         kicker: "REFERENCE DOCUMENTATION",
-        title: "WraithPM (wpm) v0.1.0 Manual",
-        desc: "Concise reference for CLI subcommands, flag placement, provider scoring, and install script variables.",
+        title: "WraithPM (wpm) v0.1.1 Manual",
+        desc: "Reference for CLI commands, provider filters, user configuration, and self-updates.",
         backBtn: "Back to Overview",
         cards: [
           {
             badge: "CLI FLAGS",
             title: "Top-Level Options & Subcommands",
-            body: "Top-level flags apply across commands. Place --dry-run or -y before rm or health when invoking subcommands.",
+            body: "Install and update accept subcommands or the short top-level flags. Subcommands also accept their own --dry-run and -y options.",
             bullets: [
               "wpm -I <PKG> / wpm install <PKG>",
               "wpm -U <PKG> / wpm update <PKG>",
-              "wpm --dry-run rm <PKG>",
-              "wpm --dry-run health  |  wpm health --clean -y"
+              "wpm rm <PKG> --dry-run",
+              "wpm health --clean --dry-run"
             ]
           },
           {
             badge: "INSTALL.SH",
             title: "Installer Environment Variables",
-            body: "install.sh detects OS/arch, attempts to download the matching v0.1.0 release tarball, and falls back to cargo build.",
+            body: "The installer detects OS/architecture, downloads a matching release archive when available, and otherwise builds from source.",
             bullets: [
               "WRAITHPM_INSTALL_DIR (default: /usr/local/bin)",
-              "WRAITHPM_VERSION (default: v0.1.0)",
+              "WRAITHPM_VERSION (default: v0.1.1)",
               "WRAITHPM_REPO (default: hchunhei81-cyber/wraithpm)"
             ]
           },
           {
             badge: "PROVIDERS",
             title: "Supported Package Backends",
-            body: "Providers are probed and ranked by artifact type and dependency overhead.",
+            body: "Available providers are ranked by their installation-plan scores. The provider IDs are:",
             bullets: [
-              "cargo-binstall for Rust binaries",
-              "brew for Homebrew formulae and bottles",
-              "npm for global JavaScript CLI tools",
-              "pip (with uv preference) for Python packages"
+              "cargo-binstall, cargo-install, brew, go",
+              "uv, pip, pipx",
+              "npm, pnpm, bun",
+              "gh-ext (GitHub CLI extensions)"
+            ]
+          },
+          {
+            badge: "ROUTING CONFIG",
+            title: "Provider Filters & User Preferences",
+            body: "CLI filters control eligible providers; ~/.config/wraithpm/config.json can disable providers or add score bonuses.",
+            bullets: [
+              "wpm --provider brew,cargo-binstall install ripgrep",
+              "wpm --exclude pip,pipx -I black --dry-run",
+              "{\"disabled_providers\":[\"pip\"],\"provider_bonus\":{\"brew\":25}}"
+            ]
+          },
+          {
+            badge: "SELF-UPDATE",
+            title: "Check & Install WraithPM Updates",
+            body: "Self-update downloads the platform release archive and verifies its SHA-256 checksum before replacing the current binary.",
+            bullets: [
+              "wpm check-update",
+              "wpm self-update --dry-run",
+              "WRAITHPM_BIN_PATH can set the destination binary path"
             ]
           },
           {
@@ -241,27 +259,26 @@
     },
     zh: {
       langBtn: "EN",
-      pill: "v0.1.0 已发布 // RUST WORKSPACE",
+      pill: "v0.1.1 已发布 // RUST WORKSPACE",
       kicker: "多生态包管理器路由工具",
       titleHtml: "将每个包路由到<span>最快的交付产物</span>。",
-      desc: "WraithPM (wpm) 并行探测 cargo-binstall、brew、npm 与 pip/uv，按端到端执行速度打分排序，支持 --dry-run 预演，并可扫描与清理重复安装的旧版本包。",
-      ctaInstall: "安装 v0.1.0",
+      desc: "WraithPM (wpm) 会发现可用的包管理器 Provider、对安装计划排序、支持 Provider 筛选与 --dry-run 预览、扫描重复包版本，并可检查或安装 WraithPM 更新。",
+      ctaInstall: "安装 v0.1.1",
       ctaReplay: "交互式 Dry-Run 演示",
       ctaRelease: "GitHub Release",
       tags: [
         { k: "目标平台", v: "aarch64-apple-darwin" },
-        { k: "支持操作", v: "-I / -U / rm / health" },
-        { k: "执行安全", v: "argv + --dry-run" }
+        { k: "支持操作", v: "install / update / rm / health" },
+        { k: "Provider 筛选", v: "--provider / --exclude" }
       ],
-      termTitle: "wpm v0.1.0 // 路由预览",
+      termTitle: "wpm v0.1.1 // 路由预览",
       termBadge: "得分 990",
       heroLines: [
         { cls: "term-purple", text: "$ wpm -I ripgrep --dry-run" },
-        { cls: "term-muted", text: "正在跨生态探测 ripgrep 候选来源..." },
-        { cls: "term-white", text: "  [candidate] brew -> score=990 (Homebrew PrebuiltBinary, 1 dep)" },
-        { cls: "term-white", text: "  [candidate] npm  -> score=500 (Global npm CLI package)" },
-        { cls: "term-white", text: "  [candidate] pip  -> score=500 (Python package via pip3)" },
-        { cls: "term-purple", text: "[winner] brew (score=990): brew install ripgrep" },
+        { cls: "term-muted", text: "正在检查可用于 ripgrep 的 Provider..." },
+        { cls: "term-white", text: "  [candidate] brew -> score=990 (Homebrew Bottle, 1 dependency)" },
+        { cls: "term-white", text: "  [candidate] cargo-binstall -> score=1000 (预编译二进制)" },
+        { cls: "term-purple", text: "[winner] cargo-binstall (score=1000): cargo binstall ripgrep" },
         { cls: "term-muted", text: "[dry-run] 已跳过实际执行" }
       ],
       nav: {
@@ -273,18 +290,18 @@
         navDocs: "文档"
       },
       metrics: [
-        { val: "4", label: "支持包管理生态" },
+        { val: "11", label: "内置 Provider" },
         { val: "1000", label: "预编译基础分" },
         { val: "5", label: "Workspace Crate 数" },
-        { val: "v0.1.0", label: "已验证发布版本" }
+        { val: "v0.1.1", label: "已验证发布版本" }
       ],
       workflow: {
         kicker: "执行流程",
         title: "从包查询到安全清理的四步闭环",
-        desc: "并行探测可用后端、按确定性规则打分排序、通过 dry-run 预览命令，并清理可回收重复项。",
+        desc: "发现可用 Provider、按确定性规则排序计划、通过 dry-run 预览命令，并清理重复项。",
         steps: [
-          { num: "01", chip: "探测", title: "并行探测后端", desc: "并发检查可用包管理器，使用参数数组调用子进程，避免 Shell 拼接。", cmd: "wpm -I ripgrep --dry-run", active: true },
-          { num: "02", chip: "打分", title: "评分与排序", desc: "预编译产物优先于脚本与源码构建，并根据依赖数量扣分。", cmd: "score = base - deps * 10", active: false },
+          { num: "01", chip: "探测", title: "检查可用 Provider", desc: "检查已安装的后端，并为能够处理该软件包的 Provider 生成计划。", cmd: "wpm -I ripgrep --dry-run", active: true },
+          { num: "02", chip: "打分", title: "评分与排序", desc: "按安装计划得分排序，并应用配置文件中的 Provider 分数加成。", cmd: "score + provider bonus", active: false },
           { num: "03", chip: "计划", title: "预演或执行", desc: "在 --dry-run 下仅输出执行计划，也可直接执行安装、更新与卸载。", cmd: "wpm -U fd --dry-run", active: false },
           { num: "04", chip: "健康", title: "排查重复版本", desc: "保留重复组中较新的版本，将旧版本标记为可回收空间。", cmd: "wpm --dry-run health", active: true }
         ]
@@ -292,15 +309,15 @@
       features: {
         kicker: "核心能力",
         title: "兼顾执行效率、可预期性与磁盘整洁",
-        desc: "支持按关键词筛选多生态路由、命令行参数、Release 发布包与重复缓存检查能力。",
+        desc: "了解 Provider 路由、用户配置、自我更新与重复包检查。",
         searchPlaceholder: "搜索能力（如 brew、dry-run、health）...",
         items: [
-          { id: "01", title: "多生态包路由", desc: "统一整合 cargo-binstall、brew、npm 与 pip（支持 uv），生成安装、更新与卸载计划。", tag: "已上线" },
+          { id: "01", title: "多 Provider 路由", desc: "内置 11 个 Provider，覆盖 Rust、Homebrew、Go、Python、JavaScript 与 GitHub CLI 扩展。", tag: "已上线" },
           { id: "02", title: "产物形态打分", desc: "预编译二进制基础分最高（1000），脚本安装次之（500），源码构建较低，并结合依赖数扣分。", tag: "核心规则" },
-          { id: "03", title: "安全 Dry-Run 预演", desc: "在不修改系统软件包或删除文件的情况下，查看候选得分、最终命令与清理目标。", tag: "安全模式" },
+          { id: "03", title: "Dry-Run 预览", desc: "在执行命令或删除文件前，查看候选得分、选定命令与清理目标。", tag: "预览" },
           { id: "04", title: "重复版本健康清理", desc: "对重复安装实例分组，保留最新版本，支持预览或清理较旧的可回收目录。", tag: "健康检查" },
-          { id: "05", title: "Release 压缩包与回退构建", desc: "install.sh 优先下载对应平台的 v0.1.0 压缩包，找不到时自动回退 cargo build --release。", tag: "已发布" },
-          { id: "06", title: "无 Shell 拼接执行", desc: "通过显式参数数组启动子命令，降低参数转义与注入风险。", tag: "安全架构" }
+          { id: "05", title: "校验后自我更新", desc: "检查 GitHub Releases，并在替换 wpm 二进制文件前校验下载压缩包的 SHA-256。", tag: "更新" },
+          { id: "06", title: "Provider 筛选与配置", desc: "使用 --provider、--exclude、disabled_providers 与 provider_bonus 控制路由。", tag: "配置" }
         ]
       },
       architecture: {
@@ -315,8 +332,8 @@
             name: "wraithpm-cli",
             role: "CLI 参数与子命令",
             title: "wraithpm-cli（wpm 可执行文件）",
-            desc: "处理 -I/--install、-U/--update、rm、health、--dry-run 与 -y/--yes 参数，调度计划执行并格式化输出。",
-            chips: ["clap", "install", "update", "rm", "health"],
+            desc: "处理 install、update、rm、health、check-update、self-update 子命令，以及 Provider 筛选和 dry-run 参数。",
+            chips: ["install", "update", "health", "check-update", "self-update"],
             path: "crates/wraithpm-cli/src/main.rs"
           },
           {
@@ -326,17 +343,17 @@
             role: "打分与排序",
             title: "wraithpm-router",
             desc: "汇总各 Provider 候选方案，按打分规则计算优先级并选出最优执行计划。",
-            chips: ["候选排序", "ArtifactKind", "执行计划"],
+            chips: ["候选排序", "ArtifactKind", "InstallPlan"],
             path: "crates/wraithpm-router/src/lib.rs"
           },
           {
             id: "providers",
             layer: "生态后端层",
             name: "wraithpm-providers",
-            role: "4 套包管理器后端",
+            role: "11 个包管理器 Provider",
             title: "wraithpm-providers",
-            desc: "提供 default_providers()，封装 cargo-binstall、brew、npm 与 pip/uv 的安装、更新与卸载命令。",
-            chips: ["cargo-binstall", "brew", "npm", "pip / uv"],
+            desc: "提供 default_providers()，覆盖 Rust、Homebrew、Go、Python、JavaScript 与 GitHub CLI 扩展工具。",
+            chips: ["cargo", "brew", "go", "Python", "Node.js", "gh-ext"],
             path: "crates/wraithpm-providers/src/lib.rs"
           },
           {
@@ -355,8 +372,8 @@
             name: "wraithpm-core",
             role: "共享类型与清理逻辑",
             title: "wraithpm-core",
-            desc: "定义跨 Crate 共享的 Trait、包元数据、清理辅助逻辑与错误类型。",
-            chips: ["Provider Trait", "打分辅助", "清理规则"],
+            desc: "定义共享的 Provider Trait、包候选项、安装计划、产物类型与错误类型。",
+            chips: ["Provider Trait", "PackageCandidate", "InstallPlan", "Error"],
             path: "crates/wraithpm-core/src/lib.rs"
           }
         ]
@@ -364,26 +381,25 @@
       replay: {
         kicker: "交互式沙盒",
         title: "Dry-Run 命令与健康检查回放",
-        desc: "逐步回放 wpm v0.1.0 在安装路由、包卸载与重复健康检查下的典型终端输出。",
+        desc: "逐步查看 wpm v0.1.1 的安装路由、Provider 筛选与重复包检查示例输出。",
         nextBtn: "下一行",
         allBtn: "显示全部",
         switchBtn: "切换场景",
         resetBtn: "重置",
         scenarios: [
           {
-            cmd: "wpm -I ripgrep --dry-run",
-            hint: "场景 1/3：安装 ripgrep 路由预演",
+            cmd: "wpm --provider brew,cargo-binstall -I ripgrep --dry-run",
+            hint: "场景 1/3：仅使用指定 Provider 安装 ripgrep",
             lines: [
               "[candidate] brew -> score=990 (Homebrew PrebuiltBinary with 1 dependencies) | brew install ripgrep",
-              "[candidate] npm  -> score=500 (Global npm CLI package installation) | npm install -g ripgrep",
-              "[candidate] pip  -> score=500 (Python package installation via pip3) | pip3 install --user ripgrep",
-              "[winner] brew (score=990): brew install ripgrep",
+              "[candidate] cargo-binstall -> score=1000 (prebuilt Rust binary) | cargo binstall ripgrep",
+              "[winner] cargo-binstall (score=1000): cargo binstall ripgrep",
               "[dry-run] skipped execution"
             ]
           },
           {
             cmd: "wpm --dry-run rm fd",
-            hint: "场景 2/3：卸载 fd 预演（顶层选项置于子命令前）",
+            hint: "场景 2/3：预览卸载 fd",
             lines: [
               "[plan] \"brew\" \"uninstall\" \"fd\"",
               "[dry-run] skipped uninstall for 'fd'"
@@ -395,67 +411,87 @@
             lines: [
               "Scanning package installations for duplicates...",
               "Keeping newest version per duplicate group; marking older entries reclaimable.",
-              "Found 0 reclaimable duplicate directory(ies) (~0 bytes)."
+              "Found 0 duplicate group(s), 0 older instance(s) (~0 bytes)."
             ]
           }
         ]
       },
       roadmap: {
         kicker: "发布与路线图",
-        title: "v0.1.0 基线与后续演进方向",
-        desc: "查看已完成的 v0.1.0 能力以及后续计划优化的 CLI 交互与生态细节。",
+        title: "WraithPM v0.1.1 — 当前能力",
+        desc: "当前版本包含扩展的 Provider 覆盖范围、可配置路由与校验后的自我更新。",
         items: [
-          { phase: "阶段 01", title: "多 Crate CLI、路由与 Provider 实现", desc: "完成 -I 安装、-U 更新、rm 卸载、health 健康检查以及 cargo-binstall、brew、npm、pip/uv 后端。", badge: "已完成" },
-          { phase: "阶段 02", title: "v0.1.0 Release 压缩包与 install.sh", desc: "发布 wraithpm-v0.1.0-aarch64-apple-darwin.tar.gz 与 .sha256，并验证下载与源码回退流程。", badge: "已发布" },
-          { phase: "阶段 03", title: "子命令后置 --dry-run 与静默探测", desc: "支持在 rm/health 后写 --dry-run，并精简 pip 探测时的冗长输出。", badge: "计划中" }
+          { phase: "路由", title: "11 个内置 Provider", desc: "支持 Rust、Homebrew、Go、Python、JavaScript 与 GitHub CLI 扩展后端。", badge: "可用" },
+          { phase: "控制", title: "Provider 筛选与偏好", desc: "可在 CLI 中选择或排除 Provider ID，并在用户配置文件中调整 Provider 得分。", badge: "可用" },
+          { phase: "更新", title: "版本检查与校验后自我更新", desc: "检查 GitHub Releases，并在验证 SHA-256 校验和后安装新版二进制文件。", badge: "可用" }
         ]
       },
       quickstart: {
         kicker: "快速开始",
-        title: "安装 wpm v0.1.0",
+        title: "安装 wpm v0.1.1",
         desc: "优先下载对应平台的预编译 Release 压缩包，未命中时自动回退到 cargo build --release。",
         commands: [
-          { label: "一键安装", cmd: "curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.0/install.sh | bash" },
+          { label: "一键安装", cmd: "curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.1/install.sh | bash" },
           { label: "路由预演", cmd: "wpm -I ripgrep --dry-run" },
           { label: "健康检查", cmd: "wpm --dry-run health" }
         ]
       },
       docs: {
         kicker: "参考文档",
-        title: "WraithPM (wpm) v0.1.0 使用手册",
-        desc: "汇总命令行选项位置、安装脚本环境变量、支持生态与本地工作区校验命令。",
+        title: "WraithPM (wpm) v0.1.1 使用手册",
+        desc: "介绍 CLI 命令、Provider 筛选、用户配置与自我更新。",
         backBtn: "返回总览",
         cards: [
           {
             badge: "命令行参数",
             title: "顶层选项与子命令用法",
-            body: "顶层选项作用于全局流程；在 rm 或 health 子命令中使用 --dry-run 或 -y 时建议写在子命令之前。",
+            body: "安装和更新可使用子命令或简写顶层选项；子命令也支持各自的 --dry-run 与 -y 选项。",
             bullets: [
               "wpm -I <PKG> / wpm install <PKG>",
               "wpm -U <PKG> / wpm update <PKG>",
-              "wpm --dry-run rm <PKG>",
-              "wpm --dry-run health  |  wpm health --clean -y"
+              "wpm rm <PKG> --dry-run",
+              "wpm health --clean --dry-run"
             ]
           },
           {
             badge: "INSTALL.SH",
             title: "安装脚本环境变量",
-            body: "install.sh 自动识别系统与架构，优先拉取 v0.1.0 预编译包，必要时回退源码构建。",
+            body: "安装脚本会识别系统与架构；有匹配的 Release 压缩包时优先下载，否则从源码构建。",
             bullets: [
               "WRAITHPM_INSTALL_DIR（默认 /usr/local/bin）",
-              "WRAITHPM_VERSION（默认 v0.1.0）",
+              "WRAITHPM_VERSION（默认 v0.1.1）",
               "WRAITHPM_REPO（默认 hchunhei81-cyber/wraithpm）"
             ]
           },
           {
             badge: "生态后端",
             title: "内置 Providers",
-            body: "根据产物类型与依赖开销对候选方案打分排序。",
+            body: "根据安装计划得分对可用 Provider 排序，Provider ID 如下：",
             bullets: [
-              "cargo-binstall：Rust 预编译二进制",
-              "brew：Homebrew Formula / Bottle",
-              "npm：全局 Node CLI 包",
-              "pip（优先 uv）：Python 包管理"
+              "cargo-binstall、cargo-install、brew、go",
+              "uv、pip、pipx",
+              "npm、pnpm、bun",
+              "gh-ext（GitHub CLI 扩展）"
+            ]
+          },
+          {
+            badge: "路由配置",
+            title: "Provider 筛选与用户偏好",
+            body: "CLI 筛选参数控制可用 Provider；~/.config/wraithpm/config.json 可禁用 Provider 或增加计划得分。",
+            bullets: [
+              "wpm --provider brew,cargo-binstall install ripgrep",
+              "wpm --exclude pip,pipx -I black --dry-run",
+              "{\"disabled_providers\":[\"pip\"],\"provider_bonus\":{\"brew\":25}}"
+            ]
+          },
+          {
+            badge: "自我更新",
+            title: "检查并安装 WraithPM 更新",
+            body: "自我更新会下载当前平台的 Release 压缩包，并在替换现有二进制文件前验证 SHA-256 校验和。",
+            bullets: [
+              "wpm check-update",
+              "wpm self-update --dry-run",
+              "WRAITHPM_BIN_PATH 可指定目标二进制路径"
             ]
           },
           {
