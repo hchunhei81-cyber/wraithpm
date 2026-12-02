@@ -146,20 +146,20 @@ fn dispatch(cli: Cli) -> ExitCode {
     let filter = ProviderFilter::new(cli.providers, cli.exclude);
 
     if let Some(pkg) = cli.install_pkg {
+        auto_check_update_quiet();
         return cmd_install(&pkg, cli.dry_run, &filter);
     }
 
     if let Some(pkg) = cli.update_pkg {
-        auto_check_update_quiet();
         return cmd_update(&pkg, cli.dry_run, &filter);
     }
 
     match cli.command {
         Some(Commands::Install { package, dry_run }) => {
+            auto_check_update_quiet();
             cmd_install(&package, cli.dry_run || dry_run, &filter)
         }
         Some(Commands::Update { package, dry_run }) => {
-            auto_check_update_quiet();
             cmd_update(&package, cli.dry_run || dry_run, &filter)
         }
         Some(Commands::Rm {

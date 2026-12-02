@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "wraithpm-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "wraithpm-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -385,7 +385,7 @@ dependencies = [
 
 [[package]]
 name = "wraithpm-providers"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "wraithpm-core",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "wraithpm-router"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "wraithpm-core",
@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "wraithpm-scan"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jwalk",
  "rayon",

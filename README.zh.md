@@ -1,6 +1,6 @@
 # WraithPM (`wpm`)
 
-面向多包管理生态的命令行路由与健康检查工具（当前版本：`v0.1.0`）。
+面向多包管理生态的命令行路由与健康检查工具（当前版本：`v0.1.1`）。
 
 `wpm` 会对多套生态 Provider（`cargo-binstall`、`brew`、`npm` 以及支持 `uv` 的 `pip`）进行探测与打分排序，统一生成安装、更新与卸载计划，支持通过 `--dry-run` 安全预演，并提供 `health` 命令扫描与清理重复安装的旧版本包。
 
@@ -18,13 +18,13 @@
 ### 一键安装脚本
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.1/install.sh | bash
 ```
 
 可设置的环境变量：
 
 * `WRAITHPM_INSTALL_DIR`：二进制安装目录（默认 `/usr/local/bin`）。
-* `WRAITHPM_VERSION`：目标版本号或分支标签（默认 `v0.1.0`）。
+* `WRAITHPM_VERSION`：目标版本号或分支标签（默认 `v0.1.1`）。
 * `WRAITHPM_REPO`：GitHub 仓库路径（默认 `hchunhei81-cyber/wraithpm`）。
 
 ### 从源码构建
