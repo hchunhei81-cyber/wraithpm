@@ -1,6 +1,6 @@
 # WraithPM (`wpm`)
 
-WraithPM 是一款以 Rust 编写的多生态包管理器路由与健康检查命令行工具（当前版本：`v0.1.1`）。它会发现系统中可用的包管理器后端、为安装候选方案排序，并扫描常见包缓存中的重复版本。可使用 `--dry-run` 在执行前预览支持的操作。
+WraithPM 是一款以 Rust 编写的多生态包管理器路由与健康检查命令行工具（当前版本：`v0.1.2`）。它会发现系统中可用的包管理器后端、为安装候选方案排序，并扫描常见包缓存中的重复版本。可使用 `--dry-run` 在执行前预览支持的操作。
 
 ## 工作区结构
 
@@ -28,13 +28,13 @@ CLI 内置以下 Provider：
 ### 安装脚本
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.1/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.2/install.sh | bash
 ```
 
 安装脚本支持以下环境变量：
 
 * `WRAITHPM_INSTALL_DIR`：目标安装目录（默认：`/usr/local/bin`）。
-* `WRAITHPM_VERSION`：要安装的 Release 标签（默认：`v0.1.1`）。
+* `WRAITHPM_VERSION`：要安装的 Release 标签（默认：`v0.1.2`）。
 * `WRAITHPM_REPO`：GitHub 仓库路径（默认：`hchunhei81-cyber/wraithpm`）。
 
 ### 从源码构建
@@ -116,3 +116,7 @@ cargo clippy --workspace --all-targets
 cargo test --workspace
 cargo build --workspace --release
 ```
+
+## 许可证
+
+WraithPM 使用 [BSD 3-Clause 许可证](./LICENSE)。

@@ -1,6 +1,6 @@
 # WraithPM (`wpm`)
 
-WraithPM is a Rust command-line package router and health tool (`v0.1.1`). It discovers installed package-manager backends, ranks available installation plans, and scans common package caches for duplicate versions. Use `--dry-run` to preview supported actions before they run.
+WraithPM is a Rust command-line package router and health tool (`v0.1.2`). It discovers installed package-manager backends, ranks available installation plans, and scans common package caches for duplicate versions. Use `--dry-run` to preview supported actions before they run.
 
 ## Workspace
 
@@ -28,13 +28,13 @@ Only providers whose required command-line tools are available are used. Use `--
 ### Install script
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.1/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.2/install.sh | bash
 ```
 
 The installer accepts these environment variables:
 
 * `WRAITHPM_INSTALL_DIR`: destination directory (default: `/usr/local/bin`).
-* `WRAITHPM_VERSION`: release tag to install (default: `v0.1.1`).
+* `WRAITHPM_VERSION`: release tag to install (default: `v0.1.2`).
 * `WRAITHPM_REPO`: GitHub repository slug (default: `hchunhei81-cyber/wraithpm`).
 
 ### Build from source
@@ -116,3 +116,7 @@ cargo clippy --workspace --all-targets
 cargo test --workspace
 cargo build --workspace --release
 ```
+
+## License
+
+WraithPM is licensed under the [BSD 3-Clause License](./LICENSE).
