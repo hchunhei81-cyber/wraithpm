@@ -1,12 +1,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-
 use rayon::prelude::*;
 use serde::Serialize;
-
 use std::cmp::Ordering;
 use std::fs;
-
 #[derive(Debug, Clone)]
 pub struct PackageInstance {
     pub version: Option<String>,
