@@ -4,6 +4,15 @@ set -euo pipefail
 REPO="${WRAITHPM_REPO:-hchunhei81-cyber/wraithpm}"
 VERSION="${WRAITHPM_VERSION:-v0.1.0}"
 INSTALL_DIR="${WRAITHPM_INSTALL_DIR:-/usr/local/bin}"
+TMP_DIR=""
+
+cleanup() {
+  if [[ -n "${TMP_DIR:-}" && -d "${TMP_DIR:-}" ]]; then
+    rm -rf "$TMP_DIR"
+  fi
+}
+
+trap cleanup EXIT
 
 log() {
   printf '[wraithpm] %s\n' "$*"
@@ -33,19 +42,18 @@ detect_target() {
 }
 
 install_from_release_or_source() {
-  local target url tmp_dir archive_path
+  local target url archive_path src_dir
   target="$(detect_target)"
-  tmp_dir="$(mktemp -d)"
-  trap 'rm -rf "$tmp_dir"' EXIT
+  TMP_DIR="$(mktemp -d)"
 
-  archive_path="${tmp_dir}/wraithpm-${VERSION}-${target}.tar.gz"
+  archive_path="${TMP_DIR}/wraithpm-${VERSION}-${target}.tar.gz"
   url="https://github.com/${REPO}/releases/download/${VERSION}/wraithpm-${VERSION}-${target}.tar.gz"
 
   log "Downloading ${url}..."
   if curl -fsSL "$url" -o "$archive_path"; then
-    tar -xzf "$archive_path" -C "$tmp_dir"
+    tar -xzf "$archive_path" -C "$TMP_DIR"
     mkdir -p "$INSTALL_DIR"
-    install -m 0755 "${tmp_dir}/wpm" "${INSTALL_DIR}/wpm"
+    install -m 0755 "${TMP_DIR}/wpm" "${INSTALL_DIR}/wpm"
     log "Installed wpm (${VERSION}) to ${INSTALL_DIR}/wpm"
     return 0
   fi
@@ -54,7 +62,7 @@ install_from_release_or_source() {
   need_cmd cargo
   need_cmd git
 
-  local src_dir="${tmp_dir}/src"
+  src_dir="${TMP_DIR}/src"
   git clone --depth 1 --branch "$VERSION" "https://github.com/${REPO}.git" "$src_dir"
   cargo build --release --manifest-path "${src_dir}/Cargo.toml" -p wraithpm-cli
 
