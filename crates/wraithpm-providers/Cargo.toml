@@ -1,0 +1,8 @@
+[package]
+name = "wraithpm-providers"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+wraithpm-core = { path = "../wraithpm-core" }
+serde_json.workspace = true
