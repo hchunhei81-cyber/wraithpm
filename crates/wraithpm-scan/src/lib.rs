@@ -38,21 +38,22 @@ pub fn compare_instances(a: &PackageInstance, b: &PackageInstance) -> Ordering {
     }
 }
 
-pub fn partition_duplicates(mut instances: Vec<PackageInstance>) -> (Option<PackageInstance>, Vec<PackageInstance>) {
+pub fn partition_duplicates(
+    mut instances: Vec<PackageInstance>,
+) -> (Option<PackageInstance>, Vec<PackageInstance>) {
     instances.sort_by(compare_instances);
     let mut iter = instances.into_iter();
     let keep = iter.next();
     let removable: Vec<PackageInstance> = iter.collect();
     (keep, removable)
 }
-/// A scan root directory for a package ecosystem.
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ScanRoot {
     pub ecosystem: String,
     pub path: PathBuf,
 }
 
-/// A single package instance discovered during scanning.
 #[derive(Debug, Clone, Serialize)]
 pub struct FoundPackage {
     pub ecosystem: String,
@@ -61,14 +62,12 @@ pub struct FoundPackage {
     pub path: PathBuf,
 }
 
-/// A group of package instances sharing the same name with multiple occurrences.
 #[derive(Debug, Clone, Serialize)]
 pub struct DuplicateGroup {
     pub name: String,
     pub instances: Vec<FoundPackage>,
 }
 
-/// Scans all roots in parallel using the shared `rayon` thread pool.
 pub fn scan_roots(roots: &[ScanRoot]) -> Vec<FoundPackage> {
     roots.par_iter().flat_map(scan_one).collect()
 }
@@ -96,15 +95,10 @@ fn scan_one(root: &ScanRoot) -> Vec<FoundPackage> {
         .collect()
 }
 
-/// Parses `<name>-<version>` directory names such as `ripgrep-14.1.0` or `foo-1.0.0-beta`.
-///
-/// Scans right-to-left for the last hyphen-separated segment starting with an ASCII digit
-/// that contains a dot, treating it as the start of the version string.
 fn parse_name_version(dir: &str) -> Option<(String, Option<String>)> {
     let mut split_idx: Option<usize> = None;
     let mut segment_start = 0;
 
-    // Walk segments left-to-right while tracking byte offsets, then pick the last match.
     for (idx, part) in dir.split('-').enumerate() {
         if idx > 0 {
             let looks_like_version = part
@@ -128,7 +122,6 @@ fn parse_name_version(dir: &str) -> Option<(String, Option<String>)> {
     Some((name, Some(version)))
 }
 
-/// Groups packages that appear more than once under the same name.
 pub fn find_duplicates(pkgs: &[FoundPackage]) -> Vec<DuplicateGroup> {
     let mut map: HashMap<String, Vec<FoundPackage>> = HashMap::with_capacity(pkgs.len());
     for pkg in pkgs {
@@ -145,7 +138,6 @@ pub fn find_duplicates(pkgs: &[FoundPackage]) -> Vec<DuplicateGroup> {
     groups
 }
 
-/// Recursively calculates the total size in bytes of files under `path`.
 pub fn dir_size(path: &Path) -> u64 {
     if !path.exists() {
         return 0;
@@ -159,16 +151,95 @@ pub fn dir_size(path: &Path) -> u64 {
         .fold(0u64, u64::saturating_add)
 }
 
-/// Builds default scan roots relative to the user's home directory.
-pub fn default_roots(home: &Path) -> Vec<ScanRoot> {
-    vec![
-        ScanRoot {
-            ecosystem: "cargo".into(),
-            path: home.join(".cargo/registry/src"),
-        },
-        ScanRoot {
-            ecosystem: "pip".into(),
-            path: home.join(".cache/pip"),
-        },
-    ]
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = env_temp_root().join(format!("wpm_scan_test_{label}_{nanos}"));
+        fs::create_dir_all(&dir).expect("failed to create temp test dir");
+        dir
+    }
+
+    fn env_temp_root() -> PathBuf {
+        std::env::var_os("TMPDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/tmp"))
+    }
+
+    #[test]
+    fn parses_hyphenated_package_versions() {
+        assert_eq!(
+            parse_name_version("ripgrep-14.1.0"),
+            Some(("ripgrep".to_string(), Some("14.1.0".to_string())))
+        );
+        assert_eq!(
+            parse_name_version("my-cool-tool-2.3.4-rc1"),
+            Some(("my-cool-tool".to_string(), Some("2.3.4-rc1".to_string())))
+        );
+        assert_eq!(parse_name_version("noversion"), None);
+    }
+
+    #[test]
+    fn partitions_latest_and_older_instances() {
+        let items = vec![
+            PackageInstance {
+                version: Some("0.8.4".to_string()),
+                path: PathBuf::from("/tmp/aes-0.8.4"),
+                size_bytes: 100,
+            },
+            PackageInstance {
+                version: Some("0.10.0".to_string()),
+                path: PathBuf::from("/tmp/aes-0.10.0"),
+                size_bytes: 200,
+            },
+            PackageInstance {
+                version: Some("0.9.4".to_string()),
+                path: PathBuf::from("/tmp/aes-0.9.4"),
+                size_bytes: 150,
+            },
+        ];
+
+        let (keep, removable) = partition_duplicates(items);
+        assert_eq!(keep.and_then(|k| k.version).as_deref(), Some("0.10.0"));
+        assert_eq!(removable.len(), 2);
+        let versions: Vec<Option<String>> = removable.into_iter().map(|r| r.version).collect();
+        assert_eq!(
+            versions,
+            vec![Some("0.9.4".to_string()), Some("0.8.4".to_string())]
+        );
+    }
+
+    #[test]
+    fn scans_and_groups_duplicates_with_size() {
+        let root = temp_dir("scan");
+        let p1 = root.join("demo-1.0.0");
+        let p2 = root.join("demo-1.2.0");
+        let p3 = root.join("single-0.1.0");
+        fs::create_dir_all(&p1).unwrap();
+        fs::create_dir_all(&p2).unwrap();
+        fs::create_dir_all(&p3).unwrap();
+        fs::write(p1.join("a.txt"), b"12345").unwrap();
+        fs::write(p2.join("b.txt"), b"1234567890").unwrap();
+
+        let roots = vec![ScanRoot {
+            ecosystem: "cargo".to_string(),
+            path: root.clone(),
+        }];
+        let found = scan_roots(&roots);
+        let dupes = find_duplicates(&found);
+
+        assert_eq!(dupes.len(), 1);
+        assert_eq!(dupes[0].name, "demo");
+        assert_eq!(dupes[0].instances.len(), 2);
+        assert_eq!(dir_size(&p1), 5);
+        assert_eq!(dir_size(&p2), 10);
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

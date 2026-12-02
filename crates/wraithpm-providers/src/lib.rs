@@ -1,20 +1,31 @@
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use wraithpm_core::{ArtifactKind, Error, InstallPlan, PackageCandidate, Provider, Result};
 
 fn command_exists(bin: &str) -> bool {
     Command::new(bin)
         .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
+}
+
+fn cached_bin_available(lock: &OnceLock<bool>, check: impl FnOnce() -> bool) -> bool {
+    *lock.get_or_init(check)
 }
 
 pub fn default_providers() -> Vec<Box<dyn Provider>> {
     vec![
         Box::new(CargoBinstallProvider),
         Box::new(BrewProvider),
+        Box::new(UvProvider),
         Box::new(NpmProvider),
         Box::new(PipProvider),
+        Box::new(PnpmProvider),
+        Box::new(PipxProvider),
+        Box::new(CargoInstallProvider),
     ]
 }
 
@@ -26,12 +37,17 @@ impl Provider for CargoBinstallProvider {
     }
 
     fn is_available(&self) -> bool {
-        command_exists("cargo")
-            && Command::new("cargo")
-                .args(["binstall", "--version"])
-                .output()
-                .map(|o| o.status.success())
-                .unwrap_or(false)
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_bin_available(&AVAILABLE, || {
+            command_exists("cargo")
+                && Command::new("cargo")
+                    .args(["binstall", "--version"])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .output()
+                    .map(|o| o.status.success())
+                    .unwrap_or(false)
+        })
     }
 
     fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
@@ -41,6 +57,8 @@ impl Provider for CargoBinstallProvider {
 
         let output = Command::new("cargo")
             .args(["binstall", "--dry-run", "--no-confirm", package])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .output()
             .map_err(|e| Error::CommandFailed(e.to_string()))?;
 
@@ -62,7 +80,8 @@ impl Provider for CargoBinstallProvider {
             "cargo binstall --no-confirm --disable-strategies compile {}",
             candidate.name
         );
-        let score = 1000_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
+        let score =
+            1000_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
 
         Ok(InstallPlan {
             candidate: candidate.clone(),
@@ -93,7 +112,8 @@ impl Provider for BrewProvider {
     }
 
     fn is_available(&self) -> bool {
-        command_exists("brew")
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_bin_available(&AVAILABLE, || command_exists("brew"))
     }
 
     fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
@@ -103,6 +123,7 @@ impl Provider for BrewProvider {
 
         let output = Command::new("brew")
             .args(["info", "--json=v2", package])
+            .stderr(Stdio::null())
             .output()
             .map_err(|e| Error::CommandFailed(e.to_string()))?;
 
@@ -145,21 +166,27 @@ impl Provider for BrewProvider {
     }
 
     fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
-        let base: i64 = match candidate.artifact_kind {
-            ArtifactKind::PrebuiltBinary => 1000,
-            ArtifactKind::ScriptInstall => 500,
-            ArtifactKind::SourceBuild => 100,
-            ArtifactKind::Unknown => 0,
+        let base = match candidate.artifact_kind {
+            ArtifactKind::PrebuiltBinary => 1000_i64,
+            ArtifactKind::ScriptInstall => 500_i64,
+            ArtifactKind::SourceBuild => 100_i64,
+            ArtifactKind::Unknown => 0_i64,
         };
         let score = base.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
+        let reason = match candidate.artifact_kind {
+            ArtifactKind::PrebuiltBinary => {
+                format!("Homebrew bottle with {} dependencies", candidate.dependency_count)
+            }
+            ArtifactKind::SourceBuild => {
+                format!("Homebrew source formula with {} dependencies", candidate.dependency_count)
+            }
+            _ => format!("Homebrew package with {} dependencies", candidate.dependency_count),
+        };
 
         Ok(InstallPlan {
             candidate: candidate.clone(),
             score,
-            reason: format!(
-                "Homebrew {:?} with {} dependencies",
-                candidate.artifact_kind, candidate.dependency_count
-            ),
+            reason,
             command_preview: format!("brew install {}", candidate.name),
         })
     }
@@ -177,6 +204,71 @@ impl Provider for BrewProvider {
     }
 }
 
+pub struct UvProvider;
+
+impl Provider for UvProvider {
+    fn id(&self) -> &'static str {
+        "uv"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_bin_available(&AVAILABLE, || command_exists("uv"))
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let output = Command::new("uv")
+            .args(["pip", "compile", "--quiet", "--dry-run", "-", "--python-version", "3.12"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+
+        let _ = output;
+        let check = Command::new("uv")
+            .args(["tool", "list"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+
+        if !check {
+            return Ok(None);
+        }
+
+        Ok(None)
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        let score =
+            520_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
+
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score,
+            reason: "Managed Python CLI installation via uv tool".to_string(),
+            command_preview: format!("uv tool install {}", candidate.name),
+        })
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut cmd = Command::new("uv");
+        cmd.args(["tool", "upgrade", package]);
+        Some(cmd)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut cmd = Command::new("uv");
+        cmd.args(["tool", "uninstall", package]);
+        Some(cmd)
+    }
+}
+
 pub struct NpmProvider;
 
 impl Provider for NpmProvider {
@@ -185,7 +277,8 @@ impl Provider for NpmProvider {
     }
 
     fn is_available(&self) -> bool {
-        command_exists("npm")
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_bin_available(&AVAILABLE, || command_exists("npm"))
     }
 
     fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
@@ -195,6 +288,7 @@ impl Provider for NpmProvider {
 
         let output = Command::new("npm")
             .args(["view", package, "version", "--json"])
+            .stderr(Stdio::null())
             .output()
             .map_err(|e| Error::CommandFailed(e.to_string()))?;
 
@@ -202,7 +296,7 @@ impl Provider for NpmProvider {
             return Ok(None);
         }
 
-        let version: Option<String> = serde_json::from_slice(&output.stdout).ok();
+        let version = serde_json::from_slice::<String>(&output.stdout).ok();
 
         Ok(Some(PackageCandidate {
             name: package.to_string(),
@@ -214,7 +308,8 @@ impl Provider for NpmProvider {
     }
 
     fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
-        let score = 500_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
+        let score =
+            500_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
 
         Ok(InstallPlan {
             candidate: candidate.clone(),
@@ -226,7 +321,7 @@ impl Provider for NpmProvider {
 
     fn update_command(&self, package: &str) -> Option<Command> {
         let mut cmd = Command::new("npm");
-        cmd.args(["install", "-g", &format!("{package}@latest")]);
+        cmd.args(["update", "-g", package]);
         Some(cmd)
     }
 
@@ -239,49 +334,43 @@ impl Provider for NpmProvider {
 
 pub struct PipProvider;
 
-impl PipProvider {
-    fn python_bin(&self) -> Option<&'static str> {
-        if command_exists("uv") {
-            Some("uv")
-        } else if command_exists("pip3") {
-            Some("pip3")
-        } else if command_exists("pip") {
-            Some("pip")
-        } else {
-            None
-        }
-    }
-}
-
 impl Provider for PipProvider {
     fn id(&self) -> &'static str {
         "pip"
     }
 
     fn is_available(&self) -> bool {
-        self.python_bin().is_some()
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_bin_available(&AVAILABLE, || command_exists("pip3") || command_exists("pip"))
     }
 
     fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
-        let Some(bin) = self.python_bin() else {
-            return Ok(None);
-        };
-        if package.trim().is_empty() {
+        if !self.is_available() || package.trim().is_empty() {
             return Ok(None);
         }
 
-        let status = if bin == "uv" {
-            Command::new("uv")
-                .args(["pip", "compile", "--dry-run", "-"])
-                .status()
+        let bin = if command_exists("pip3") {
+            "pip3"
         } else {
-            Command::new(bin)
-                .args(["install", "--dry-run", "--report", "-", package])
-                .status()
+            "pip"
         };
 
-        let ok = status.map(|s| s.success()).unwrap_or(false);
-        if !ok {
+        let output = Command::new(bin)
+            .args([
+                "install",
+                "--dry-run",
+                "--ignore-installed",
+                "--quiet",
+                "--report",
+                "-",
+                package,
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
             return Ok(None);
         }
 
@@ -295,47 +384,211 @@ impl Provider for PipProvider {
     }
 
     fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
-        let bin = self.python_bin().unwrap_or("pip");
-        let preview = if bin == "uv" {
-            format!("uv tool install {}", candidate.name)
-        } else {
-            format!("{bin} install --user {}", candidate.name)
-        };
-        let score = 500_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
+        let bin = if command_exists("pip3") { "pip3" } else { "pip" };
+        let score =
+            500_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
 
         Ok(InstallPlan {
             candidate: candidate.clone(),
             score,
             reason: format!("Python package installation via {bin}"),
-            command_preview: preview,
+            command_preview: format!("{bin} install --user {}", candidate.name),
         })
     }
 
     fn update_command(&self, package: &str) -> Option<Command> {
-        let bin = self.python_bin()?;
-        let cmd = if bin == "uv" {
-            let mut c = Command::new("uv");
-            c.args(["tool", "upgrade", package]);
-            c
-        } else {
-            let mut c = Command::new(bin);
-            c.args(["install", "--user", "--upgrade", package]);
-            c
-        };
+        let bin = if command_exists("pip3") { "pip3" } else { "pip" };
+        let mut cmd = Command::new(bin);
+        cmd.args(["install", "--user", "--upgrade", package]);
         Some(cmd)
     }
 
     fn uninstall_command(&self, package: &str) -> Option<Command> {
-        let bin = self.python_bin()?;
-        let cmd = if bin == "uv" {
-            let mut c = Command::new("uv");
-            c.args(["tool", "uninstall", package]);
-            c
-        } else {
-            let mut c = Command::new(bin);
-            c.args(["uninstall", "-y", package]);
-            c
-        };
+        let bin = if command_exists("pip3") { "pip3" } else { "pip" };
+        let mut cmd = Command::new(bin);
+        cmd.args(["uninstall", "-y", package]);
+        Some(cmd)
+    }
+}
+
+pub struct PnpmProvider;
+
+impl Provider for PnpmProvider {
+    fn id(&self) -> &'static str {
+        "pnpm"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_bin_available(&AVAILABLE, || command_exists("pnpm"))
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let output = Command::new("pnpm")
+            .args(["info", package, "version", "--json"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        Ok(Some(PackageCandidate {
+            name: package.to_string(),
+            version: None,
+            provider_id: self.id().to_string(),
+            artifact_kind: ArtifactKind::ScriptInstall,
+            dependency_count: 0,
+        }))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        let score =
+            490_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
+
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score,
+            reason: "Global pnpm CLI package installation".to_string(),
+            command_preview: format!("pnpm add -g {}", candidate.name),
+        })
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut cmd = Command::new("pnpm");
+        cmd.args(["update", "-g", package]);
+        Some(cmd)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut cmd = Command::new("pnpm");
+        cmd.args(["remove", "-g", package]);
+        Some(cmd)
+    }
+}
+
+pub struct PipxProvider;
+
+impl Provider for PipxProvider {
+    fn id(&self) -> &'static str {
+        "pipx"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_bin_available(&AVAILABLE, || command_exists("pipx"))
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let _ = Command::new("pipx")
+            .args(["run", "--no-cache", "--", package, "--version"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+
+        Ok(None)
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        let score =
+            510_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
+
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score,
+            reason: "Isolated Python CLI installation via pipx".to_string(),
+            command_preview: format!("pipx install {}", candidate.name),
+        })
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut cmd = Command::new("pipx");
+        cmd.args(["upgrade", package]);
+        Some(cmd)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut cmd = Command::new("pipx");
+        cmd.args(["uninstall", package]);
+        Some(cmd)
+    }
+}
+
+pub struct CargoInstallProvider;
+
+impl Provider for CargoInstallProvider {
+    fn id(&self) -> &'static str {
+        "cargo-install"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_bin_available(&AVAILABLE, || command_exists("cargo"))
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let output = Command::new("cargo")
+            .args(["search", "--limit", "1", package])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let prefix = format!("{package} = \"");
+        let matched = stdout.lines().any(|line| line.trim_start().starts_with(&prefix));
+        if !matched {
+            return Ok(None);
+        }
+
+        Ok(Some(PackageCandidate {
+            name: package.to_string(),
+            version: None,
+            provider_id: self.id().to_string(),
+            artifact_kind: ArtifactKind::SourceBuild,
+            dependency_count: 0,
+        }))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        let score =
+            100_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
+
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score,
+            reason: "Compile from crates.io source via cargo install".to_string(),
+            command_preview: format!("cargo install {}", candidate.name),
+        })
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut cmd = Command::new("cargo");
+        cmd.args(["install", "--locked", package]);
+        Some(cmd)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut cmd = Command::new("cargo");
+        cmd.args(["uninstall", package]);
         Some(cmd)
     }
 }
