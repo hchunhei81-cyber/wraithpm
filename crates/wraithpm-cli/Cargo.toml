@@ -1,0 +1,16 @@
+[package]
+name = "wraithpm-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "wpm"
+path = "src/main.rs"
+
+[dependencies]
+wraithpm-core = { path = "../wraithpm-core" }
+wraithpm-providers = { path = "../wraithpm-providers" }
+wraithpm-router = { path = "../wraithpm-router" }
+wraithpm-scan = { path = "../wraithpm-scan" }
+clap = { version = "4", features = ["derive"] }
+anyhow.workspace = true
