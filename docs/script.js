@@ -6,6 +6,7 @@
       langBtn: "中文",
       pageTitle: "WraithPM (wpm) — Stop guessing which package manager installed what",
       pill: "v0.1.2 RELEASED // RUST WORKSPACE",
+      aiDisclaimer: "AI-assisted project and documentation — review commands and generated output before use.",
       kicker: "GLOBAL CLI PACKAGE ROUTING",
       titleHtml: "Stop guessing which package manager <span>installed what</span>.",
       desc: "WraithPM (wpm) routes supported global developer-tool installs across package ecosystems, ranks available plans, and scans selected package directories for duplicates. Scores vary with available providers, package metadata, and configuration. Preview actions with --dry-run before they execute.",
@@ -278,6 +279,7 @@
       langBtn: "EN",
       pageTitle: "WraithPM (wpm) — 告别猜测哪个包管理器安装了什么",
       pill: "v0.1.2 已发布 // RUST WORKSPACE",
+      aiDisclaimer: "本项目及文档可能使用 AI 辅助生成或编辑 — 使用前请检查命令及生成的输出。",
       kicker: "跨生态 CLI 工具路由",
       titleHtml: "告别猜测：到底是哪个包管理器<span>安装了它</span>？",
       desc: "WraithPM (wpm) 可跨包管理生态路由受支持的全局开发工具安装，为可用计划排序，并扫描指定包目录中的重复项。分数会因可用 Provider、软件包元数据和配置而变化。执行前可用 --dry-run 预览操作。",
@@ -955,6 +957,7 @@
     });
 
     document.getElementById("hero-pill").textContent = data.pill;
+    document.getElementById("ai-disclaimer").textContent = data.aiDisclaimer;
     document.getElementById("hero-kicker").textContent = data.kicker;
     document.getElementById("hero-title").innerHTML = data.titleHtml;
     document.getElementById("hero-desc").textContent = data.desc;

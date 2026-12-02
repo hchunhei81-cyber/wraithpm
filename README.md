@@ -1,5 +1,7 @@
 # WraithPM (`wpm`)
 
+> **AI disclaimer:** This project and its documentation may use AI-assisted tools for drafting and editing. Review commands, scores, and generated output carefully before use.
+
 > **Stop guessing which package manager installed what.**
 >
 > One CLI to route, update, and remove supported global developer tools across package ecosystems.

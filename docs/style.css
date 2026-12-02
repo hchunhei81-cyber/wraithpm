@@ -223,6 +223,19 @@ pre,
   font-weight: 600;
 }
 
+.ai-disclaimer {
+  max-width: 560px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--purple-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--purple-tint);
+  color: var(--text-light);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
 .hero-kicker {
   margin: 20px 0 10px;
   font-family: var(--mono);
