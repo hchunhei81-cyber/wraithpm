@@ -4,6 +4,47 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 use serde::Serialize;
 
+use std::cmp::Ordering;
+use std::fs;
+
+#[derive(Debug, Clone)]
+pub struct PackageInstance {
+    pub version: Option<String>,
+    pub path: PathBuf,
+    pub size_bytes: u64,
+}
+
+fn parse_version_parts(v: &str) -> Vec<u64> {
+    v.split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<u64>().ok())
+        .collect()
+}
+
+pub fn compare_instances(a: &PackageInstance, b: &PackageInstance) -> Ordering {
+    match (&a.version, &b.version) {
+        (Some(va), Some(vb)) => {
+            let pa = parse_version_parts(va);
+            let pb = parse_version_parts(vb);
+            pb.cmp(&pa).then_with(|| vb.cmp(va))
+        }
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => {
+            let ma = fs::metadata(&a.path).and_then(|m| m.modified()).ok();
+            let mb = fs::metadata(&b.path).and_then(|m| m.modified()).ok();
+            mb.cmp(&ma).then_with(|| a.path.cmp(&b.path))
+        }
+    }
+}
+
+pub fn partition_duplicates(mut instances: Vec<PackageInstance>) -> (Option<PackageInstance>, Vec<PackageInstance>) {
+    instances.sort_by(compare_instances);
+    let mut iter = instances.into_iter();
+    let keep = iter.next();
+    let removable: Vec<PackageInstance> = iter.collect();
+    (keep, removable)
+}
 /// A scan root directory for a package ecosystem.
 #[derive(Debug, Clone, Serialize)]
 pub struct ScanRoot {
