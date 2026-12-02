@@ -382,6 +382,10 @@ fn default_scan_roots() -> Vec<ScanRoot> {
             ecosystem: "npm".to_string(),
             path: home.join(".npm/_cacache"),
         },
+        ScanRoot {
+            ecosystem: "go".to_string(),
+            path: home.join("go/pkg/mod"),
+        },
     ]
 }
 

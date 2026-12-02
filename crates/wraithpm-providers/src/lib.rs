@@ -16,15 +16,26 @@ fn cached_bin_available(lock: &OnceLock<bool>, check: impl FnOnce() -> bool) -> 
     *lock.get_or_init(check)
 }
 
+fn go_install_target(package: &str) -> String {
+    if package.contains('@') {
+        package.to_string()
+    } else {
+        format!("{package}@latest")
+    }
+}
+
 pub fn default_providers() -> Vec<Box<dyn Provider>> {
     vec![
         Box::new(CargoBinstallProvider),
         Box::new(BrewProvider),
+        Box::new(GoProvider),
         Box::new(UvProvider),
         Box::new(NpmProvider),
         Box::new(PipProvider),
         Box::new(PnpmProvider),
         Box::new(PipxProvider),
+        Box::new(BunProvider),
+        Box::new(GhExtensionProvider),
         Box::new(CargoInstallProvider),
     ]
 }
@@ -204,6 +215,105 @@ impl Provider for BrewProvider {
     }
 }
 
+pub struct GoProvider;
+
+impl Provider for GoProvider {
+    fn id(&self) -> &'static str {
+        "go"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_bin_available(&AVAILABLE, || {
+            Command::new("go")
+                .arg("version")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false)
+        })
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        // Only probe full Go module paths containing '/' and a domain segment.
+        let Some((host, _)) = package.split_once('/') else {
+            return Ok(None);
+        };
+        if !host.contains('.') {
+            return Ok(None);
+        }
+
+        let target = go_install_target(package);
+        let output = Command::new("go")
+            .args(["list", "-m", "-f", "{{.Version}}", &target])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        let version_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let version = if version_str.is_empty() {
+            None
+        } else {
+            Some(version_str)
+        };
+
+        Ok(Some(PackageCandidate {
+            name: package.to_string(),
+            version,
+            provider_id: self.id().to_string(),
+            artifact_kind: ArtifactKind::SourceBuild,
+            dependency_count: 0,
+        }))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        let target = go_install_target(&candidate.name);
+        let score = 350_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
+
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score,
+            reason: "Go module binary installation via go install".to_string(),
+            command_preview: format!("go install {target}"),
+        })
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let target = go_install_target(package);
+        let mut cmd = Command::new("go");
+        cmd.args(["install", &target]);
+        Some(cmd)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let bin_name = package
+            .split('@')
+            .next()
+            .unwrap_or(package)
+            .rsplit('/')
+            .next()
+            .unwrap_or(package);
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            "GOBIN_DIR=\"$(go env GOBIN)\"; [ -z \"$GOBIN_DIR\" ] && GOBIN_DIR=\"$(go env GOPATH)/bin\"; rm -f \"$GOBIN_DIR/$1\"",
+            "--",
+            bin_name,
+        ]);
+        Some(cmd)
+    }
+}
+
 pub struct UvProvider;
 
 impl Provider for UvProvider {
@@ -221,14 +331,6 @@ impl Provider for UvProvider {
             return Ok(None);
         }
 
-        let output = Command::new("uv")
-            .args(["pip", "compile", "--quiet", "--dry-run", "-", "--python-version", "3.12"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .output();
-
-        let _ = output;
         let check = Command::new("uv")
             .args(["tool", "list"])
             .stdout(Stdio::null())
@@ -524,6 +626,139 @@ impl Provider for PipxProvider {
     }
 }
 
+pub struct BunProvider;
+
+impl Provider for BunProvider {
+    fn id(&self) -> &'static str {
+        "bun"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_bin_available(&AVAILABLE, || command_exists("bun"))
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let output = Command::new("bun")
+            .args(["info", package])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        Ok(Some(PackageCandidate {
+            name: package.to_string(),
+            version: None,
+            provider_id: self.id().to_string(),
+            artifact_kind: ArtifactKind::ScriptInstall,
+            dependency_count: 0,
+        }))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        let score =
+            505_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
+
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score,
+            reason: "Global bun CLI package installation".to_string(),
+            command_preview: format!("bun add -g {}", candidate.name),
+        })
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut cmd = Command::new("bun");
+        cmd.args(["update", "-g", package]);
+        Some(cmd)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut cmd = Command::new("bun");
+        cmd.args(["remove", "-g", package]);
+        Some(cmd)
+    }
+}
+
+pub struct GhExtensionProvider;
+
+impl Provider for GhExtensionProvider {
+    fn id(&self) -> &'static str {
+        "gh-ext"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_bin_available(&AVAILABLE, || command_exists("gh"))
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let Some((owner, repo)) = package.split_once('/') else {
+            return Ok(None);
+        };
+        if owner.is_empty() || repo.is_empty() || repo.contains('/') {
+            return Ok(None);
+        }
+
+        let output = Command::new("gh")
+            .args(["api", &format!("repos/{owner}/{repo}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        Ok(Some(PackageCandidate {
+            name: package.to_string(),
+            version: None,
+            provider_id: self.id().to_string(),
+            artifact_kind: ArtifactKind::ScriptInstall,
+            dependency_count: 0,
+        }))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        let score =
+            480_i64.saturating_sub((candidate.dependency_count as i64).saturating_mul(10));
+
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score,
+            reason: "GitHub CLI extension installation via gh".to_string(),
+            command_preview: format!("gh extension install {}", candidate.name),
+        })
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let ext_name = package.rsplit('/').next().unwrap_or(package);
+        let mut cmd = Command::new("gh");
+        cmd.args(["extension", "upgrade", ext_name]);
+        Some(cmd)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let ext_name = package.rsplit('/').next().unwrap_or(package);
+        let mut cmd = Command::new("gh");
+        cmd.args(["extension", "remove", ext_name]);
+        Some(cmd)
+    }
+}
+
 pub struct CargoInstallProvider;
 
 impl Provider for CargoInstallProvider {
@@ -590,5 +825,31 @@ impl Provider for CargoInstallProvider {
         let mut cmd = Command::new("cargo");
         cmd.args(["uninstall", package]);
         Some(cmd)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_go_install_target_properly() {
+        assert_eq!(
+            go_install_target("github.com/junegunn/fzf"),
+            "github.com/junegunn/fzf@latest"
+        );
+        assert_eq!(
+            go_install_target("github.com/junegunn/fzf@v0.56.0"),
+            "github.com/junegunn/fzf@v0.56.0"
+        );
+    }
+
+    #[test]
+    fn registers_expected_providers() {
+        let ids: Vec<&'static str> = default_providers().into_iter().map(|p| p.id()).collect();
+        assert!(ids.contains(&"go"));
+        assert!(ids.contains(&"bun"));
+        assert!(ids.contains(&"gh-ext"));
+        assert!(ids.contains(&"cargo-install"));
     }
 }
