@@ -68,7 +68,28 @@ chmod 0755 "${INSTALL_DIR}/wpm.new.$$"
 mv -f "${INSTALL_DIR}/wpm.new.$$" "${INSTALL_DIR}/wpm"
 
 echo "[ok] installed wpm (${VERSION}) to ${INSTALL_DIR}/wpm"
+
 case ":$PATH:" in
   *":${INSTALL_DIR}:"*) ;;
-  *) echo "[hint] add ${INSTALL_DIR} to your PATH to run 'wpm' directly" ;;
+  *)
+    shell_name="$(basename "${SHELL:-}")"
+    case "$shell_name" in
+      zsh)  rc_file="$HOME/.zshrc" ;;
+      bash)
+        if [ -f "$HOME/.bashrc" ]; then
+          rc_file="$HOME/.bashrc"
+        else
+          rc_file="$HOME/.profile"
+        fi
+        ;;
+      *)    rc_file="$HOME/.profile" ;;
+    esac
+
+    export_line="export PATH=\"${INSTALL_DIR}:\$PATH\""
+    if [ ! -f "$rc_file" ] || ! grep -Fqx "$export_line" "$rc_file" 2>/dev/null; then
+      printf '\n# Added by wraithpm installer\n%s\n' "$export_line" >> "$rc_file"
+      echo "[info] added ${INSTALL_DIR} to PATH in ${rc_file}"
+      echo "[hint] run: source \"${rc_file}\" (or open a new terminal) to use 'wpm' directly"
+    fi
+    ;;
 esac
