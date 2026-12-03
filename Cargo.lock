@@ -53,12 +53,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyhow"
-version = "1.0.105"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
-
-[[package]]
 name = "clap"
 version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -364,9 +358,8 @@ dependencies = [
 
 [[package]]
 name = "wraithpm-cli"
-version = "0.1.2"
+version = "1.0.3"
 dependencies = [
- "anyhow",
  "clap",
  "serde_json",
  "wraithpm-core",
@@ -377,16 +370,15 @@ dependencies = [
 
 [[package]]
 name = "wraithpm-core"
-version = "0.1.2"
+version = "1.0.3"
 dependencies = [
  "serde",
- "serde_json",
  "thiserror",
 ]
 
 [[package]]
 name = "wraithpm-providers"
-version = "0.1.2"
+version = "1.0.3"
 dependencies = [
  "serde_json",
  "wraithpm-core",
@@ -394,21 +386,18 @@ dependencies = [
 
 [[package]]
 name = "wraithpm-router"
-version = "0.1.2"
+version = "1.0.3"
 dependencies = [
- "serde_json",
  "wraithpm-core",
 ]
 
 [[package]]
 name = "wraithpm-scan"
-version = "0.1.2"
+version = "1.0.3"
 dependencies = [
  "jwalk",
  "rayon",
  "serde",
- "serde_json",
- "wraithpm-core",
 ]
 
 [[package]]

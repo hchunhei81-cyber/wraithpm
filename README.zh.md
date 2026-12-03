@@ -1,152 +1,184 @@
 # WraithPM (`wpm`)
 
-> **AI 声明：** 本项目及其文档可能使用 AI 辅助工具进行起草和编辑。使用前请仔细检查命令、评分结果及生成的输出。
+> **AI 声明：** 本项目的开发和文档编写可能使用 AI 辅助工具。AI 生成的内容可能不完整或有误。请在依赖相关内容前检查命令、软件包方案和清理目标。
 
-> **告别猜测：到底是哪个包管理器安装了它？**
->
-> 用一个 CLI 跨生态路由、更新和卸载受支持的全局开发工具。
+WraithPM 是一款本地运行的 Rust 命令行工具，可在受支持的包管理器之间路由安装操作，并检查指定缓存目录中的重复软件包目录。它会检测哪些 Provider 工具可用、比较安装候选方案，并显示选中的命令。WraithPM 不会在后台运行守护进程。
 
-WraithPM 是一款 Rust 命令行工具，可发现可用的包管理器 Provider、为安装计划排序，并扫描指定包目录中的重复版本。它在本地运行，无需守护进程。使用 `--dry-run` 可在执行受支持的操作前预览计划。
+## 功能概览
 
-## 为什么选择 WraithPM
+- **跨生态路由安装。** 探测受支持的 Provider，比较安装候选方案，并显示各方案的评分理由。
+- **控制 Provider 选择。** 限定可用 Provider ID、排除 Provider，或在本地配置文件中调整安装方案评分。
+- **执行前先预览。** 使用 `--dry-run` 可查看安装、更新、卸载或自更新方案，而不执行相应操作；缓存清理也支持预览。
+- **检查指定缓存目录。** 在用户主目录下的指定路径中查找疑似重复版本目录，并可选择删除较旧实例。
+- **检查并更新 WraithPM。** 查询 GitHub Releases 是否发布了新版本，并下载通过 SHA-256 校验的对应 Release 二进制文件。
 
-* **评分依据清晰可见。** WraithPM 根据产物类型、依赖数量和可选的 Provider 配置加分，为可用计划排序。
-* **统一处理多个生态。** 通过一个接口使用 Rust、Homebrew、Go、Python、JavaScript 与 GitHub CLI 扩展 Provider 执行受支持的安装、更新和卸载操作。
-* **执行前先预览。** `--dry-run` 可预览路由结果与命令；`wpm health --clean --dry-run` 可预览重复目录清理计划。
-* **检查重复目录。** `wpm health` 会扫描用户主目录下指定的 Cargo、pip、uv、npm 与 Go 目录，并识别较旧的重复版本。
-
-## 路由效果
-
-以下是捕获此示例的环境中运行 `wpm -I git --dry-run` 的输出：
-
-```text
-[candidate] brew -> score=1005 (Homebrew bottle with 2 dependencies (config bonus +25)) | brew install git
-[candidate] bun -> score=505 (Global bun CLI package installation) | bun add -g git
-[candidate] npm -> score=500 (Global npm CLI package installation) | npm install -g git
-[candidate] cargo-install -> score=50 (Compile from crates.io source via cargo install (config bonus -50)) | cargo install git
-[winner] brew (score=1005): brew install git
-[dry-run] skipped execution
-```
-
-分数是用于排序的依据，并非普遍适用的性能保证。上述结果包含捕获环境中的 Provider 加分；实际结果会随可用 Provider、软件包元数据和用户配置而变化。执行前请检查所选命令；需要仅预览而不执行时，请使用 `--dry-run`。
-
-## 与同类工具的定位
-
-这些工具的主要用途各不相同；下表用于概括定位，并非逐项功能兼容性矩阵。
-
-| 工具 | 主要用途 | WraithPM 的定位 |
-| --- | --- | --- |
-| **WraithPM** | 在可用 Provider 之间路由受支持的软件包安装；预览评分并扫描指定目录中的重复版本。 | 提供包路由与重复项检查入口。 |
-| **mise** | 管理项目和环境中的语言运行时与工具版本。 | WraithPM 路由包管理器操作，并非运行时版本管理器。 |
-| **topgrade** | 编排已安装系统工具与包管理器的升级。 | WraithPM 着重于安装计划排序，并支持预览单个软件包操作。 |
-| **Homebrew** | 通过 Homebrew 生态安装和管理软件包。 | Homebrew 是 WraithPM 的一个 Provider，与其他生态的 Provider 并列。 |
-
-## 支持的 Provider
-
-CLI 内置以下 Provider：
-
-* Rust：`cargo-binstall`、`cargo-install`
-* Homebrew：`brew`
-* Go：`go`
-* Python：`uv`、`pip`、`pipx`
-* JavaScript：`npm`、`pnpm`、`bun`
-* GitHub CLI 扩展：`gh-ext`
-
-只有所需命令行工具已安装的 Provider 才会参与操作。可用 `--provider` 仅允许指定 Provider ID，或用 `--exclude` 排除 Provider。
+WraithPM 是一个路由层，不是包管理器数据库；它不会维护软件包最初由哪个管理器安装的全局清单。
 
 ## 安装
 
-### 安装脚本
+### 安装 Release
+
+安装脚本会在有适用于当前平台的 Release 压缩包时下载该文件。如果没有可用压缩包，脚本会回退到源码构建，因此需要安装 `cargo` 和 `git`。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.2/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.3/install.sh | bash
 ```
 
-安装脚本支持以下环境变量：
+脚本目前识别 macOS Apple Silicon 和 Intel，以及 Linux x86_64 和 aarch64/arm64。默认安装目录为 `/usr/local/bin`。
 
-* `WRAITHPM_INSTALL_DIR`：目标安装目录（默认：`/usr/local/bin`）。
-* `WRAITHPM_VERSION`：要安装的 Release 标签（默认：`v0.1.2`）。
-* `WRAITHPM_REPO`：GitHub 仓库路径（默认：`hchunhei81-cyber/wraithpm`）。
+可以通过以下环境变量修改安装设置：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `WRAITHPM_INSTALL_DIR` | `/usr/local/bin` | 安装 `wpm` 可执行文件的目录。 |
+| `WRAITHPM_VERSION` | `v1.0.3` | 要安装的 Release 标签。 |
+| `WRAITHPM_REPO` | `hchunhei81-cyber/wraithpm` | `owner/repo` 格式的 GitHub 仓库路径。 |
+
+例如，将程序安装到用户自己的目录：
+
+```bash
+export WRAITHPM_VERSION=v1.0.3
+export WRAITHPM_INSTALL_DIR="$HOME/.local/bin"
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.3/install.sh | bash
+```
+
+如果想先检查脚本，可以先下载，再阅读脚本内容，然后手动执行。
 
 ### 从源码构建
+
+安装 Rust 工具链后，构建 CLI：
 
 ```bash
 cargo build --release -p wraithpm-cli
 ./target/release/wpm --version
 ```
 
-## 命令行用法
-
-```text
-Usage: wpm [OPTIONS] [COMMAND]
-
-Commands:
-  install       安装软件包
-  update        更新软件包
-  rm            移除 / 卸载软件包
-  health        扫描重复包并可选择删除旧版本
-  check-update  检查 GitHub Releases 中是否有新版 wpm
-  self-update   下载并安装最新的 wpm Release 二进制文件
-
-Options:
-  -I, --install <PACKAGE>     安装软件包
-  -U, --update <PACKAGE>      更新软件包
-      --provider <PROVIDERS>  限定 Provider ID（逗号分隔）
-      --exclude <EXCLUDE>     排除 Provider ID（逗号分隔）
-      --dry-run               预览操作，不执行命令或删除文件
-  -y, --yes                   跳过确认提示
-```
-
-### 常用示例
+## 快速上手
 
 ```bash
-# 预览自动路由结果
+# 查看候选 Provider 和最终安装方案，但不实际安装
 wpm -I ripgrep --dry-run
 
-# 仅使用指定后端安装
+# 仅使用指定 Provider 执行此次安装
 wpm --provider brew,cargo-binstall install ripgrep --dry-run
 
-# 更新或卸载软件包
+# 更新或卸载软件包（先预览）
 wpm update fd --dry-run
 wpm rm fd --dry-run
+wpm rm --self --dry-run
 
-# 扫描重复包目录；删除前先预览清理计划
+# 查看重复缓存目录，然后预览清理计划
 wpm health
 wpm health --clean --dry-run
-wpm health --clean --yes
 
-# 检查并安装更新版 WraithPM
+# 检查并安装新版 WraithPM
 wpm check-update
 wpm self-update --dry-run
 ```
 
+## 命令与选项
+
+| 命令 | 用途 |
+| --- | --- |
+| `wpm install <PACKAGE>` 或 `wpm -I <PACKAGE>` | 探测可用 Provider、为安装方案排序，并执行得分最高方案对应的命令。 |
+| `wpm update <PACKAGE>` 或 `wpm -U <PACKAGE>` | 使用第一个可用且支持该操作的 Provider 执行更新命令。 |
+| `wpm rm <PACKAGE>` | 使用第一个可用且支持该操作的 Provider 卸载软件包；除非指定 `--yes`，否则会请求确认。 |
+| `wpm health` | 扫描指定缓存目录并报告重复软件包目录，不删除文件。 |
+| `wpm health --clean` | 显示目标和预计可释放空间后，询问是否删除较旧的重复目录。 |
+| `wpm check-update` | 检查 GitHub Releases 中是否有新版 WraithPM。 |
+| `wpm self-update` | 为受支持的平台下载并替换 WraithPM 二进制文件；Release 二进制文件会经过 SHA-256 校验。 |
+
+常用选项：
+
+| 选项 | 适用范围 | 说明 |
+| --- | --- | --- |
+| `--provider ID[,ID...]` | 包操作 | 只允许使用列出的 Provider ID。 |
+| `--exclude ID[,ID...]` | 包操作 | 跳过列出的 Provider ID。 |
+| `--dry-run` | 安装、更新、卸载、健康检查清理、自更新 | 显示或准备操作方案，但不执行命令或删除文件。 |
+| `-y`、`--yes` | 卸载、健康检查清理、自更新 | 跳过确认提示。 |
+| `-h`、`--help` | 所有命令 | 显示命令帮助。 |
+| `-V`、`--version` | CLI | 显示已安装的 WraithPM 版本。 |
+
+顶层的 `--dry-run` 可与子命令一起使用；`install`、`update`、`rm`、`health` 和 `self-update` 也各自支持该选项。请使用 `wpm --help` 和 `wpm <命令> --help` 查看当前安装版本所支持的准确选项。
+
+### 路由行为说明
+
+安装路由会探测请求软件包的可用 Provider，输出可生成安装计划的候选方案，并选择得分最高的方案。分数相同时按 Provider ID 排序。评分仅用于排序，并不保证速度、质量、兼容性或适用性；结果会受到可用 Provider 和软件包元数据影响。
+
+更新和卸载的处理方式不同：WraithPM 不会先确认已安装的软件包归哪个包管理器管理，而是按内置顺序选择第一个可用且支持相应操作的 Provider。可使用 `--provider` 缩小选择范围，并在确认卸载前检查命令。
+
+## 支持的 Provider
+
+只有所需命令行工具已安装的 Provider 才会参与操作。
+
+| 生态 | Provider ID |
+| --- | --- |
+| Rust | `cargo-binstall`、`cargo-install` |
+| Homebrew | `brew` |
+| Go | `go` |
+| Python | `uv`、`pip`、`pipx` |
+| JavaScript | `npm`、`pnpm`、`bun` |
+| GitHub CLI 扩展 | `gh-ext` |
+
+`--provider`、`--exclude` 和 `provider_bonus` 使用的都是这些 Provider ID。
+
 ## Provider 配置
 
-WraithPM 可选读取 `~/.config/wraithpm/config.json`。`disabled_providers` 用于禁用 Provider，`provider_bonus` 为相应 Provider 的安装计划增加分数：
+WraithPM 可选读取 `~/.config/wraithpm/config.json`。例如：
 
 ```json
 {
   "disabled_providers": ["pip"],
   "provider_bonus": {
-    "brew": 25
+    "brew": 25,
+    "cargo-install": -50
   }
 }
 ```
 
-命令行排除项会与配置中的禁用 Provider 合并。`--provider` 还可进一步限制参与安装路由的 Provider。
+- `disabled_providers` 用于排除 Provider，并会与 `--exclude` 指定的 ID 合并。
+- `provider_bonus` 会在排序前为 Provider 的安装方案评分加上一个有正负号的整数。正数提高排名，负数降低排名。
+- `--provider` 可进一步限制允许参与选择的 Provider。
 
-## 健康检查扫描
+配置加分只影响安装方案排序；它不会改变 Provider 的可用状态，也不保证 Provider 支持更新或卸载操作。
 
-`wpm health` 会检查当前用户主目录下指定的目录：Cargo Registry 源码、pip 与 uv 缓存、npm 缓存以及 Go 模块缓存。它会按目录名和类似版本号的目录名识别重复项。使用 `--clean` 可在确认后删除重复项中的旧目录；使用 `--dry-run` 可先预览清理计划。
+## 缓存扫描与清理
+
+`wpm health` 会扫描当前用户主目录下的以下路径：
+
+| 生态标签 | 路径 |
+| --- | --- |
+| Cargo | `~/.cargo/registry/src` |
+| pip | `~/.cache/pip` |
+| uv | `~/.cache/uv` |
+| npm | `~/.npm/_cacache` |
+| Go | `~/go/pkg/mod` |
+
+扫描器会递归查找目录名类似“软件包名称加版本号”的目录，并按识别出的名称归组报告重复项。目录名包含版本信息时，按解析出的版本号组成部分排序；无法获得版本信息时，则使用修改时间作为后备排序依据。
+
+默认情况下，该命令只报告扫描结果。`--clean` 会提出删除较旧实例，并在删除前请求确认；`--yes` 可跳过该提示。使用 `--clean --dry-run` 可检查目标，而不实际删除。清理仅限于扫描根目录中的合规目录，不会删除符号链接指向的目标。
+
+清理前请检查列出的路径。扫描结果基于目录名称模式，而非包管理器的所有权记录；它不是通用磁盘清理工具。
 
 ## 开发
 
+使用以下命令构建、测试并检查整个工作区：
+
 ```bash
-cargo check --workspace
-cargo clippy --workspace --all-targets
+cargo build --release --workspace
 cargo test --workspace
-cargo build --workspace --release
+cargo clippy --workspace --all-targets
 ```
+
+工作区由以下 Crate 组成：
+
+| Crate | 职责 |
+| --- | --- |
+| `wraithpm-core` | Provider、候选包、安装方案和错误类型等共享定义。 |
+| `wraithpm-providers` | 内置包管理器 Provider 实现。 |
+| `wraithpm-router` | 安装方案排序与选择。 |
+| `wraithpm-scan` | 缓存目录扫描、重复项归组和大小计算。 |
+| `wraithpm-cli` | `wpm` 命令行应用程序。 |
 
 ## 许可证
 

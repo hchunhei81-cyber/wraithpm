@@ -6,6 +6,8 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 use wraithpm_core::{InstallPlan, Provider};
 use wraithpm_providers::default_providers;
 use wraithpm_router::{best_plan, rank_plans};
@@ -14,12 +16,13 @@ use wraithpm_scan::{
 };
 
 const DEFAULT_REPO: &str = "hchunhei81-cyber/wraithpm";
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Parser, Debug, PartialEq, Eq)]
 #[command(
     name = "wpm",
     version,
-    about = "WraithPM multi-ecosystem package router and health tool",
+    about = "Multi-ecosystem package router and cache health tool",
     disable_help_flag = false
 )]
 struct Cli {
@@ -31,11 +34,11 @@ struct Cli {
     #[arg(short = 'U', long = "update", value_name = "PACKAGE")]
     update_pkg: Option<String>,
 
-    /// Restrict routing to comma-separated provider IDs (e.g. brew,cargo-binstall)
+    /// Restrict routing to comma-separated provider IDs
     #[arg(long = "provider", value_delimiter = ',')]
     providers: Vec<String>,
 
-    /// Exclude comma-separated provider IDs (e.g. pip)
+    /// Exclude comma-separated provider IDs
     #[arg(long = "exclude", value_delimiter = ',')]
     exclude: Vec<String>,
 
@@ -57,7 +60,6 @@ enum Commands {
     Install {
         package: String,
 
-        /// Preview actions without executing commands
         #[arg(long = "dry-run")]
         dry_run: bool,
     },
@@ -66,35 +68,33 @@ enum Commands {
     Update {
         package: String,
 
-        /// Preview actions without executing commands
         #[arg(long = "dry-run")]
         dry_run: bool,
     },
 
-    /// Remove / uninstall a package
+    /// Uninstall a package, or pass --self to uninstall wpm itself
     Rm {
-        package: String,
+        package: Option<String>,
 
-        /// Preview actions without executing commands
+        /// Uninstall the wpm binary itself
+        #[arg(long = "self", alias = "Self")]
+        self_pkg: bool,
+
         #[arg(long = "dry-run")]
         dry_run: bool,
 
-        /// Skip confirmation prompts
         #[arg(short = 'y', long = "yes")]
         yes: bool,
     },
 
-    /// Scan duplicate packages and optionally remove older versions
+    /// Scan duplicate cached versions and optionally prune older ones
     Health {
-        /// Actually remove older duplicate directories
         #[arg(long = "clean")]
         clean: bool,
 
-        /// Preview actions without deleting files
         #[arg(long = "dry-run")]
         dry_run: bool,
 
-        /// Skip confirmation prompts
         #[arg(short = 'y', long = "yes")]
         yes: bool,
     },
@@ -102,16 +102,43 @@ enum Commands {
     /// Check GitHub Releases for a newer wpm version
     CheckUpdate,
 
-    /// Download and install the latest wpm release binary with SHA-256 verification
+    /// Download and replace wpm binary with SHA-256 verification
     SelfUpdate {
-        /// Preview actions without replacing the binary
         #[arg(long = "dry-run")]
         dry_run: bool,
 
-        /// Skip confirmation prompts
         #[arg(short = 'y', long = "yes")]
         yes: bool,
     },
+}
+
+fn validate_package_name(name: &str) -> Result<(), &'static str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.len() > 256 {
+        return Err("invalid package name length");
+    }
+    if trimmed.starts_with('-') {
+        return Err("package name must not start with '-'");
+    }
+    if trimmed.split('/').any(|seg| seg == "..") {
+        return Err("package name must not contain '..' path segments");
+    }
+    let valid = trimmed.chars().all(|c| {
+        c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '@' | '+' | ':')
+    });
+    if !valid {
+        return Err("package name contains disallowed characters");
+    }
+    Ok(())
+}
+
+fn unique_suffix() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{}_{}_{}", std::process::id(), nanos, seq)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -221,27 +248,62 @@ fn dispatch(cli: Cli) -> ExitCode {
     let filter = ProviderFilter::new(cli.providers, cli.exclude, &config);
 
     if let Some(pkg) = cli.install_pkg {
+        if let Err(msg) = validate_package_name(&pkg) {
+            eprintln!("[error] {msg}: '{pkg}'");
+            return ExitCode::FAILURE;
+        }
         auto_check_update_quiet();
         return cmd_install(&pkg, cli.dry_run, &filter, &config);
     }
 
     if let Some(pkg) = cli.update_pkg {
+        if let Err(msg) = validate_package_name(&pkg) {
+            eprintln!("[error] {msg}: '{pkg}'");
+            return ExitCode::FAILURE;
+        }
         return cmd_update(&pkg, cli.dry_run, &filter);
     }
 
     match cli.command {
         Some(Commands::Install { package, dry_run }) => {
+            if let Err(msg) = validate_package_name(&package) {
+                eprintln!("[error] {msg}: '{package}'");
+                return ExitCode::FAILURE;
+            }
             auto_check_update_quiet();
             cmd_install(&package, cli.dry_run || dry_run, &filter, &config)
         }
         Some(Commands::Update { package, dry_run }) => {
+            if let Err(msg) = validate_package_name(&package) {
+                eprintln!("[error] {msg}: '{package}'");
+                return ExitCode::FAILURE;
+            }
             cmd_update(&package, cli.dry_run || dry_run, &filter)
         }
         Some(Commands::Rm {
             package,
+            self_pkg,
             dry_run,
             yes,
-        }) => cmd_rm(&package, cli.dry_run || dry_run, cli.yes || yes, &filter),
+        }) => {
+            let is_self = self_pkg
+                || package
+                    .as_deref()
+                    .map(|p| p.eq_ignore_ascii_case("--self"))
+                    .unwrap_or(false);
+            if is_self {
+                return cmd_rm_self(cli.dry_run || dry_run, cli.yes || yes);
+            }
+            let Some(pkg) = package else {
+                eprintln!("[error] missing <PACKAGE>; pass a package name or --self");
+                return ExitCode::FAILURE;
+            };
+            if let Err(msg) = validate_package_name(&pkg) {
+                eprintln!("[error] {msg}: '{pkg}'");
+                return ExitCode::FAILURE;
+            }
+            cmd_rm(&pkg, cli.dry_run || dry_run, cli.yes || yes, &filter)
+        }
         Some(Commands::Health {
             clean,
             dry_run,
@@ -252,10 +314,89 @@ fn dispatch(cli: Cli) -> ExitCode {
             cmd_self_update(cli.dry_run || dry_run, cli.yes || yes)
         }
         None => {
-            println!("No action specified. Use -I <pkg>, -U <pkg>, rm <pkg>, health, check-update, self-update, or -h for help.");
+            println!("Usage: wpm -I <pkg> | -U <pkg> | rm <pkg> | health | check-update | self-update");
             ExitCode::SUCCESS
         }
     }
+}
+
+fn build_install_command(provider_id: &str, package: &str) -> Option<Command> {
+    let cmd = match provider_id {
+        "cargo-binstall" => {
+            let mut c = Command::new("cargo");
+            c.args(["binstall", "--no-confirm", "--disable-strategies", "compile", package]);
+            c
+        }
+        "brew" => {
+            let mut c = Command::new("brew");
+            c.args(["install", package]);
+            c
+        }
+        "go" => {
+            let target = if package.contains('@') {
+                package.to_string()
+            } else {
+                format!("{package}@latest")
+            };
+            let mut c = Command::new("go");
+            c.args(["install", &target]);
+            c
+        }
+        "uv" => {
+            let mut c = Command::new("uv");
+            c.args(["tool", "install", package]);
+            c
+        }
+        "npm" => {
+            let mut c = Command::new("npm");
+            c.args(["install", "-g", package]);
+            c
+        }
+        "pip" => {
+            let bin = if Command::new("pip3")
+                .arg("--version")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+            {
+                "pip3"
+            } else {
+                "pip"
+            };
+            let mut c = Command::new(bin);
+            c.args(["install", "--user", package]);
+            c
+        }
+        "pnpm" => {
+            let mut c = Command::new("pnpm");
+            c.args(["add", "-g", package]);
+            c
+        }
+        "pipx" => {
+            let mut c = Command::new("pipx");
+            c.args(["install", package]);
+            c
+        }
+        "bun" => {
+            let mut c = Command::new("bun");
+            c.args(["add", "-g", package]);
+            c
+        }
+        "gh-ext" => {
+            let mut c = Command::new("gh");
+            c.args(["extension", "install", package]);
+            c
+        }
+        "cargo-install" => {
+            let mut c = Command::new("cargo");
+            c.args(["install", package]);
+            c
+        }
+        _ => return None,
+    };
+    Some(cmd)
 }
 
 fn normalize_version(v: &str) -> Vec<u64> {
@@ -293,6 +434,9 @@ fn fetch_latest_release_tag(repo: &str) -> Option<String> {
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let output = Command::new("curl")
         .args([
+            "--proto",
+            "=https",
+            "--tlsv1.2",
             "-fsSL",
             "--max-time",
             "3",
@@ -443,8 +587,8 @@ fn cmd_self_update(dry_run: bool, yes: bool) -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let stage_dir = env::temp_dir().join(format!("wpm_self_update_{}", std::process::id()));
-    let _ = fs::remove_dir_all(&stage_dir);
+    let suffix = unique_suffix();
+    let stage_dir = env::temp_dir().join(format!("wpm_update_{suffix}"));
     if let Err(err) = fs::create_dir_all(&stage_dir) {
         eprintln!("[error] failed to create staging directory: {err}");
         return ExitCode::FAILURE;
@@ -454,12 +598,12 @@ fn cmd_self_update(dry_run: bool, yes: bool) -> ExitCode {
     let sha_path = stage_dir.join(&sha_name);
 
     let dl_archive = Command::new("curl")
-        .args(["-fsSL", "--max-time", "30", "-o"])
+        .args(["--proto", "=https", "--tlsv1.2", "-fsSL", "--max-time", "30", "-o"])
         .arg(&archive_path)
         .arg(&archive_url)
         .status();
     let dl_sha = Command::new("curl")
-        .args(["-fsSL", "--max-time", "15", "-o"])
+        .args(["--proto", "=https", "--tlsv1.2", "-fsSL", "--max-time", "15", "-o"])
         .arg(&sha_path)
         .arg(&sha_url)
         .status();
@@ -512,7 +656,7 @@ fn cmd_self_update(dry_run: bool, yes: bool) -> ExitCode {
         let _ = fs::create_dir_all(parent);
     }
 
-    let staged_target = dest_bin.with_extension("new");
+    let staged_target = dest_bin.with_extension(format!("tmp_{suffix}"));
     if let Err(err) = fs::copy(&extracted_bin, &staged_target) {
         eprintln!("[error] failed to stage new binary: {err}");
         let _ = fs::remove_dir_all(&stage_dir);
@@ -582,19 +726,20 @@ fn cmd_install(
         return ExitCode::FAILURE;
     };
 
+    let Some(cmd) = build_install_command(&best.candidate.provider_id, &best.candidate.name) else {
+        eprintln!(
+            "[error] no direct installer command mapping for provider '{}'",
+            best.candidate.provider_id
+        );
+        return ExitCode::FAILURE;
+    };
+
     println!(
         "[winner] {} (score={}): {}",
         best.candidate.provider_id, best.score, best.command_preview
     );
 
-    if dry_run {
-        println!("[dry-run] skipped execution");
-        return ExitCode::SUCCESS;
-    }
-
-    let mut cmd = Command::new("sh");
-    cmd.args(["-c", &best.command_preview]);
-    run_command(cmd, false)
+    run_command(cmd, dry_run)
 }
 
 fn cmd_update(package: &str, dry_run: bool, filter: &ProviderFilter) -> ExitCode {
@@ -609,6 +754,66 @@ fn cmd_update(package: &str, dry_run: bool, filter: &ProviderFilter) -> ExitCode
 
     eprintln!("[error] no available provider supports updating '{package}'");
     ExitCode::FAILURE
+}
+
+fn is_protected_system_bin(path: &Path) -> bool {
+    const PROTECTED_PREFIXES: &[&str] = &[
+        "/bin",
+        "/sbin",
+        "/usr/bin",
+        "/usr/sbin",
+        "/System",
+        "/Library/Apple",
+    ];
+    let s = path.to_string_lossy();
+    PROTECTED_PREFIXES
+        .iter()
+        .any(|prefix| s == *prefix || s.starts_with(&format!("{prefix}/")))
+}
+
+fn cmd_rm_self(dry_run: bool, yes: bool) -> ExitCode {
+    let Some(exe_path) = env::current_exe().ok() else {
+        eprintln!("[error] unable to resolve current wpm executable path.");
+        return ExitCode::FAILURE;
+    };
+
+    let target_path = fs::canonicalize(&exe_path).unwrap_or(exe_path);
+    if is_protected_system_bin(&target_path) {
+        eprintln!(
+            "[error] refusing to remove binary in protected system path: {}",
+            target_path.display()
+        );
+        return ExitCode::FAILURE;
+    }
+
+    println!("[plan] uninstall wpm binary at {}", target_path.display());
+
+    if dry_run {
+        println!("[dry-run] skipped removing {}", target_path.display());
+        return ExitCode::SUCCESS;
+    }
+
+    if !confirm_action(
+        &format!("Uninstall wpm and remove {}?", target_path.display()),
+        yes,
+    ) {
+        println!("[cancelled] self-uninstall aborted.");
+        return ExitCode::SUCCESS;
+    }
+
+    match fs::remove_file(&target_path) {
+        Ok(()) => {
+            println!("[removed] uninstalled {}", target_path.display());
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!(
+                "[error] failed to remove {}: {err}",
+                target_path.display()
+            );
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn cmd_rm(package: &str, dry_run: bool, yes: bool, filter: &ProviderFilter) -> ExitCode {
@@ -670,8 +875,28 @@ fn default_scan_roots() -> Vec<ScanRoot> {
     ]
 }
 
+fn is_safe_prune_target(target: &Path, allowed_roots: &[PathBuf]) -> bool {
+    let Ok(meta) = fs::symlink_metadata(target) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return false;
+    }
+    let Ok(canonical_target) = fs::canonicalize(target) else {
+        return false;
+    };
+    allowed_roots.iter().any(|root| {
+        fs::canonicalize(root)
+            .map(|canon_root| {
+                canonical_target.starts_with(&canon_root) && canonical_target != canon_root
+            })
+            .unwrap_or(false)
+    })
+}
+
 fn cmd_health(clean: bool, dry_run: bool, yes: bool) -> ExitCode {
     let roots = default_scan_roots();
+    let allowed_roots: Vec<PathBuf> = roots.iter().map(|r| r.path.clone()).collect();
     let found = scan_roots(&roots);
     let groups = find_duplicates(&found);
 
@@ -682,6 +907,11 @@ fn cmd_health(clean: bool, dry_run: bool, yes: bool) -> ExitCode {
         let instances: Vec<PackageInstance> = group
             .instances
             .iter()
+            .filter(|pkg| {
+                fs::symlink_metadata(&pkg.path)
+                    .map(|m| !m.file_type().is_symlink())
+                    .unwrap_or(false)
+            })
             .map(|pkg| PackageInstance {
                 version: pkg.version.clone(),
                 path: pkg.path.clone(),
@@ -746,6 +976,14 @@ fn cmd_health(clean: bool, dry_run: bool, yes: bool) -> ExitCode {
     let mut failures: usize = 0;
 
     for target in removable_targets {
+        if !is_safe_prune_target(&target.path, &allowed_roots) {
+            failures += 1;
+            eprintln!(
+                "[warn] skipped unsafe prune target outside allowed roots: {}",
+                target.path.display()
+            );
+            continue;
+        }
         match fs::remove_dir_all(&target.path) {
             Ok(()) => {
                 freed_bytes = freed_bytes.saturating_add(target.size_bytes);
@@ -800,6 +1038,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rejects_unsafe_package_names() {
+        assert!(validate_package_name("ripgrep").is_ok());
+        assert!(validate_package_name("github.com/junegunn/fzf@latest").is_ok());
+        assert!(validate_package_name("").is_err());
+        assert!(validate_package_name("--help").is_err());
+        assert!(validate_package_name("foo;rm -rf /").is_err());
+        assert!(validate_package_name("../escape").is_err());
+    }
+
+    #[test]
+    fn builds_direct_command_without_shell() {
+        let cmd = build_install_command("brew", "ripgrep").unwrap();
+        assert_eq!(cmd.get_program(), "brew");
+        let args: Vec<&str> = cmd.get_args().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(args, vec!["install", "ripgrep"]);
+    }
+
+    #[test]
     fn provider_filter_merges_config_disabled_providers() {
         let cfg = UserConfig::from_json_str(
             r#"{"disabled_providers":["cargo-install"],"provider_bonus":{"brew":25}}"#,
@@ -832,17 +1088,29 @@ mod tests {
                 yes: true,
             })
         );
+
+        let rm_self_parsed =
+            Cli::try_parse_from(["wpm", "rm", "--self", "--dry-run", "-y"]).unwrap();
+        assert_eq!(
+            rm_self_parsed.command,
+            Some(Commands::Rm {
+                package: None,
+                self_pkg: true,
+                dry_run: true,
+                yes: true,
+            })
+        );
     }
 
     #[test]
     fn compares_semver_and_parses_sha256() {
-        assert!(is_newer_version("v0.2.0", "0.1.1"));
-        assert!(!is_newer_version("v0.1.1", "0.1.1"));
-        assert!(!is_newer_version("v0.1.0", "0.1.1"));
+        assert!(is_newer_version("v0.2.0", "0.1.2"));
+        assert!(!is_newer_version("v0.1.2", "0.1.2"));
+        assert!(!is_newer_version("v0.1.1", "0.1.2"));
 
         let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         assert_eq!(
-            parse_expected_sha256(&format!("{hash}  wraithpm-v0.1.1-aarch64-apple-darwin.tar.gz\n")),
+            parse_expected_sha256(&format!("{hash}  wraithpm-v0.1.2-aarch64-apple-darwin.tar.gz\n")),
             Some(hash.to_string())
         );
     }
