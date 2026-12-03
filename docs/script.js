@@ -5,12 +5,12 @@
     en: {
       langBtn: "中文",
       pageTitle: "WraithPM (wpm) — Stop guessing which package manager installed what",
-      pill: "v0.1.2 RELEASED // RUST WORKSPACE",
+      pill: "v0.1.3 RELEASED // RUST WORKSPACE",
       aiDisclaimer: "AI-assisted project and documentation — review commands and generated output before use.",
       kicker: "GLOBAL CLI PACKAGE ROUTING",
       titleHtml: "Stop guessing which package manager <span>installed what</span>.",
       desc: "WraithPM (wpm) routes supported global developer-tool installs across package ecosystems, ranks available plans, and scans selected package directories for duplicates. Scores vary with available providers, package metadata, and configuration. Preview actions with --dry-run before they execute.",
-      ctaInstall: "Install v0.1.2",
+      ctaInstall: "Install v0.1.3",
       ctaReplay: "Interactive Dry-Run",
       ctaRelease: "GitHub Release",
       tags: [
@@ -18,7 +18,7 @@
         { k: "MODES", v: "install / update / rm / health" },
         { k: "FILTERS", v: "--provider / --exclude" }
       ],
-      termTitle: "wpm v0.1.2 // routing preview",
+      termTitle: "wpm v0.1.3 // routing preview",
       termBadge: "SCORE 1005",
       heroLines: [
         { cls: "term-purple", text: "$ wpm -I git --dry-run" },
@@ -42,7 +42,7 @@
         { val: "11", label: "Built-in Providers" },
         { val: "1000", label: "Prebuilt Base Score" },
         { val: "5", label: "Workspace Crates" },
-        { val: "v0.1.2", label: "Current Release" }
+        { val: "v0.1.3", label: "Current Release" }
       ],
       workflow: {
         kicker: "EXECUTION FLOW",
@@ -142,7 +142,7 @@
       replay: {
         kicker: "INTERACTIVE SANDBOX",
         title: "Dry-run command & health replay",
-        desc: "Step through example wpm v0.1.2 output for installation routing, provider filters, and duplicate health checks.",
+        desc: "Step through example wpm v0.1.3 output for installation routing, provider filters, and duplicate health checks.",
         nextBtn: "Next Line",
         allBtn: "Show Full",
         switchBtn: "Switch Scenario",
@@ -181,7 +181,7 @@
       },
       roadmap: {
         kicker: "RELEASE & ROADMAP",
-        title: "WraithPM v0.1.2 — current capabilities",
+        title: "WraithPM v0.1.3 — current capabilities",
         desc: "The current release includes expanded provider coverage, configurable routing, and verified self-updates.",
         items: [
           { phase: "ROUTING", title: "11 Built-in Providers", desc: "Route across Rust, Homebrew, Go, Python, JavaScript, and GitHub CLI extension providers.", badge: "AVAILABLE" },
@@ -191,17 +191,17 @@
       },
       quickstart: {
         kicker: "QUICK START",
-        title: "Install wpm v0.1.2",
+        title: "Install wpm v0.1.3",
         desc: "Uses prebuilt release tarballs when available and falls back to cargo build --release automatically.",
         commands: [
-          { label: "Install", cmd: "curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.2/install.sh | bash" },
+          { label: "Install", cmd: "curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.3/install.sh | bash" },
           { label: "Dry-Run", cmd: "wpm -I ripgrep --dry-run" },
           { label: "Health", cmd: "wpm --dry-run health" }
         ]
       },
       docs: {
         kicker: "REFERENCE DOCUMENTATION",
-        title: "WraithPM (wpm) v0.1.2 Manual",
+        title: "WraithPM (wpm) v0.1.3 Manual",
         desc: "Reference for CLI commands, provider filters, user configuration, and self-updates.",
         backBtn: "Back to Overview",
         cards: [
@@ -222,7 +222,7 @@
             body: "The installer detects OS/architecture, downloads a matching release archive when available, and otherwise builds from source.",
             bullets: [
               "WRAITHPM_INSTALL_DIR (default: /usr/local/bin)",
-              "WRAITHPM_VERSION (default: v0.1.2)",
+              "WRAITHPM_VERSION (default: v0.1.3)",
               "WRAITHPM_REPO (default: hchunhei81-cyber/wraithpm)"
             ]
           },
@@ -278,12 +278,12 @@
     zh: {
       langBtn: "EN",
       pageTitle: "WraithPM (wpm) — 告别猜测哪个包管理器安装了什么",
-      pill: "v0.1.2 已发布 // RUST WORKSPACE",
+      pill: "v0.1.3 已发布 // RUST WORKSPACE",
       aiDisclaimer: "本项目及文档可能使用 AI 辅助生成或编辑 — 使用前请检查命令及生成的输出。",
       kicker: "跨生态 CLI 工具路由",
       titleHtml: "告别猜测：到底是哪个包管理器<span>安装了它</span>？",
       desc: "WraithPM (wpm) 可跨包管理生态路由受支持的全局开发工具安装，为可用计划排序，并扫描指定包目录中的重复项。分数会因可用 Provider、软件包元数据和配置而变化。执行前可用 --dry-run 预览操作。",
-      ctaInstall: "安装 v0.1.2",
+      ctaInstall: "安装 v0.1.3",
       ctaReplay: "交互式 Dry-Run 演示",
       ctaRelease: "GitHub Release",
       tags: [
@@ -291,7 +291,7 @@
         { k: "支持操作", v: "install / update / rm / health" },
         { k: "Provider 筛选", v: "--provider / --exclude" }
       ],
-      termTitle: "wpm v0.1.2 // 路由预览",
+      termTitle: "wpm v0.1.3 // 路由预览",
       termBadge: "得分 1005",
       heroLines: [
         { cls: "term-purple", text: "$ wpm -I git --dry-run" },
@@ -315,7 +315,7 @@
         { val: "11", label: "内置 Provider" },
         { val: "1000", label: "预编译基础分" },
         { val: "5", label: "Workspace Crate 数" },
-        { val: "v0.1.2", label: "已验证发布版本" }
+        { val: "v0.1.3", label: "已验证发布版本" }
       ],
       workflow: {
         kicker: "执行流程",
@@ -415,7 +415,7 @@
       replay: {
         kicker: "交互式沙盒",
         title: "Dry-Run 命令与健康检查回放",
-        desc: "逐步查看 wpm v0.1.2 的安装路由、Provider 筛选与重复包检查示例输出。",
+        desc: "逐步查看 wpm v0.1.3 的安装路由、Provider 筛选与重复包检查示例输出。",
         nextBtn: "下一行",
         allBtn: "显示全部",
         switchBtn: "切换场景",
@@ -454,7 +454,7 @@
       },
       roadmap: {
         kicker: "发布与路线图",
-        title: "WraithPM v0.1.2 — 当前能力",
+        title: "WraithPM v0.1.3 — 当前能力",
         desc: "当前版本包含扩展的 Provider 覆盖范围、可配置路由与校验后的自我更新。",
         items: [
           { phase: "路由", title: "11 个内置 Provider", desc: "支持 Rust、Homebrew、Go、Python、JavaScript 与 GitHub CLI 扩展后端。", badge: "可用" },
@@ -464,17 +464,17 @@
       },
       quickstart: {
         kicker: "快速开始",
-        title: "安装 wpm v0.1.2",
+        title: "安装 wpm v0.1.3",
         desc: "优先下载对应平台的预编译 Release 压缩包，未命中时自动回退到 cargo build --release。",
         commands: [
-          { label: "一键安装", cmd: "curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.2/install.sh | bash" },
+          { label: "一键安装", cmd: "curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v0.1.3/install.sh | bash" },
           { label: "路由预演", cmd: "wpm -I ripgrep --dry-run" },
           { label: "健康检查", cmd: "wpm --dry-run health" }
         ]
       },
       docs: {
         kicker: "参考文档",
-        title: "WraithPM (wpm) v0.1.2 使用手册",
+        title: "WraithPM (wpm) v0.1.3 使用手册",
         desc: "介绍 CLI 命令、Provider 筛选、用户配置与自我更新。",
         backBtn: "返回总览",
         cards: [
@@ -495,7 +495,7 @@
             body: "安装脚本会识别系统与架构；有匹配的 Release 压缩包时优先下载，否则从源码构建。",
             bullets: [
               "WRAITHPM_INSTALL_DIR（默认 /usr/local/bin）",
-              "WRAITHPM_VERSION（默认 v0.1.2）",
+              "WRAITHPM_VERSION（默认 v0.1.3）",
               "WRAITHPM_REPO（默认 hchunhei81-cyber/wraithpm）"
             ]
           },
