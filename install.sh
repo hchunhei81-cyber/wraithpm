@@ -2,84 +2,73 @@
 set -euo pipefail
 
 REPO="${WRAITHPM_REPO:-hchunhei81-cyber/wraithpm}"
-VERSION="${WRAITHPM_VERSION:-v0.1.2}"
-INSTALL_DIR="${WRAITHPM_INSTALL_DIR:-/usr/local/bin}"
-TMP_DIR=""
+VERSION="${WRAITHPM_VERSION:-v1.0.3}"
+INSTALL_DIR="${WRAITHPM_INSTALL_DIR:-$HOME/.local/bin}"
 
-cleanup() {
-  if [[ -n "${TMP_DIR:-}" && -d "${TMP_DIR:-}" ]]; then
-    rm -rf "$TMP_DIR"
-  fi
-}
+case "$(uname -s)" in
+  Darwin) os="apple-darwin" ;;
+  Linux)  os="unknown-linux-gnu" ;;
+  *)
+    echo "[error] unsupported OS: $(uname -s)" >&2
+    exit 1
+    ;;
+esac
 
+case "$(uname -m)" in
+  arm64|aarch64) arch="aarch64" ;;
+  x86_64)        arch="x86_64" ;;
+  *)
+    echo "[error] unsupported architecture: $(uname -m)" >&2
+    exit 1
+    ;;
+esac
+
+target="${arch}-${os}"
+archive_name="wraithpm-${VERSION}-${target}.tar.gz"
+sha_name="${archive_name}.sha256"
+base_url="https://github.com/${REPO}/releases/download/${VERSION}"
+
+tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/wpm_install.XXXXXX")"
+cleanup() { rm -rf "$tmpdir"; }
 trap cleanup EXIT
 
-log() {
-  printf '[wraithpm] %s\n' "$*"
-}
+echo "[info] downloading ${archive_name} from ${REPO} (${VERSION})..."
+curl --proto '=https' --tlsv1.2 -fsSL --max-time 30 -o "${tmpdir}/${archive_name}" "${base_url}/${archive_name}"
+curl --proto '=https' --tlsv1.2 -fsSL --max-time 15 -o "${tmpdir}/${sha_name}" "${base_url}/${sha_name}"
 
-err() {
-  printf '[wraithpm][error] %s\n' "$*" >&2
+expected_sha="$(awk '{print tolower($1)}' "${tmpdir}/${sha_name}")"
+if [ -z "$expected_sha" ]; then
+  echo "[error] invalid checksum file" >&2
   exit 1
-}
+fi
 
-need_cmd() {
-  command -v "$1" >/dev/null 2>&1 || err "Required command not found: $1"
-}
+if command -v shasum >/dev/null 2>&1; then
+  actual_sha="$(shasum -a 256 "${tmpdir}/${archive_name}" | awk '{print tolower($1)}')"
+elif command -v sha256sum >/dev/null 2>&1; then
+  actual_sha="$(sha256sum "${tmpdir}/${archive_name}" | awk '{print tolower($1)}')"
+else
+  echo "[error] neither shasum nor sha256sum found" >&2
+  exit 1
+fi
 
-detect_target() {
-  local os arch
-  os="$(uname -s)"
-  arch="$(uname -m)"
+if [ "$expected_sha" != "$actual_sha" ]; then
+  echo "[error] sha256 mismatch: expected $expected_sha, got $actual_sha" >&2
+  exit 1
+fi
 
-  case "${os}:${arch}" in
-    Darwin:arm64) echo "aarch64-apple-darwin" ;;
-    Darwin:x86_64) echo "x86_64-apple-darwin" ;;
-    Linux:x86_64) echo "x86_64-unknown-linux-gnu" ;;
-    Linux:aarch64|Linux:arm64) echo "aarch64-unknown-linux-gnu" ;;
-    *) err "Unsupported platform: ${os} (${arch})" ;;
-  esac
-}
+tar -xzf "${tmpdir}/${archive_name}" -C "$tmpdir"
+if [ ! -f "${tmpdir}/wpm" ]; then
+  echo "[error] archive missing 'wpm' binary" >&2
+  exit 1
+fi
 
-install_from_release_or_source() {
-  local target url archive_path src_dir
-  target="$(detect_target)"
-  TMP_DIR="$(mktemp -d)"
+mkdir -p "$INSTALL_DIR"
+cp "${tmpdir}/wpm" "${INSTALL_DIR}/wpm.new.$$"
+chmod 0755 "${INSTALL_DIR}/wpm.new.$$"
+mv -f "${INSTALL_DIR}/wpm.new.$$" "${INSTALL_DIR}/wpm"
 
-  archive_path="${TMP_DIR}/wraithpm-${VERSION}-${target}.tar.gz"
-  url="https://github.com/${REPO}/releases/download/${VERSION}/wraithpm-${VERSION}-${target}.tar.gz"
-
-  log "Downloading ${url}..."
-  if curl -fsSL "$url" -o "$archive_path"; then
-    tar -xzf "$archive_path" -C "$TMP_DIR"
-    mkdir -p "$INSTALL_DIR"
-    install -m 0755 "${TMP_DIR}/wpm" "${INSTALL_DIR}/wpm"
-    log "Installed wpm (${VERSION}) to ${INSTALL_DIR}/wpm"
-    return 0
-  fi
-
-  log "Prebuilt archive not found for ${target}; falling back to cargo build..."
-  need_cmd cargo
-  need_cmd git
-
-  src_dir="${TMP_DIR}/src"
-  git clone --depth 1 --branch "$VERSION" "https://github.com/${REPO}.git" "$src_dir"
-  cargo build --release --manifest-path "${src_dir}/Cargo.toml" -p wraithpm-cli
-
-  mkdir -p "$INSTALL_DIR"
-  install -m 0755 "${src_dir}/target/release/wpm" "${INSTALL_DIR}/wpm"
-  log "Built and installed wpm (${VERSION}) to ${INSTALL_DIR}/wpm"
-}
-
-main() {
-  need_cmd curl
-  need_cmd tar
-  install_from_release_or_source
-
-  if ! command -v wpm >/dev/null 2>&1; then
-    log "Add ${INSTALL_DIR} to your PATH to run 'wpm' directly."
-  fi
-  log "Done. Try: wpm -h"
-}
-
-main "$@"
+echo "[ok] installed wpm (${VERSION}) to ${INSTALL_DIR}/wpm"
+case ":$PATH:" in
+  *":${INSTALL_DIR}:"*) ;;
+  *) echo "[hint] add ${INSTALL_DIR} to your PATH to run 'wpm' directly" ;;
+esac
