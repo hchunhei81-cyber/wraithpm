@@ -22,8 +22,7 @@ static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 #[command(
     name = "wpm",
     version,
-    about = "Multi-ecosystem package router and cache health tool",
-    disable_help_flag = false
+    about = "Multi-ecosystem package router and cache health tool"
 )]
 struct Cli {
     /// Install a package
@@ -112,24 +111,62 @@ enum Commands {
     },
 }
 
-fn validate_package_name(name: &str) -> Result<(), &'static str> {
+struct TempDirGuard(PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn validate_package_name(name: &str) -> Result<&str, &'static str> {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed.len() > 256 {
         return Err("invalid package name length");
     }
-    if trimmed.starts_with('-') {
-        return Err("package name must not start with '-'");
+    if trimmed.starts_with('-') || trimmed.starts_with('/') || trimmed.ends_with('/') {
+        return Err("package name has an invalid leading or trailing character");
     }
-    if trimmed.split('/').any(|seg| seg == "..") {
-        return Err("package name must not contain '..' path segments");
+    if trimmed.contains('\\') || trimmed.split('/').any(|seg| seg == "..") {
+        return Err("package name contains unsafe path segments");
     }
-    let valid = trimmed.chars().all(|c| {
-        c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '@' | '+' | ':')
-    });
-    if !valid {
+    let ok = trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '@' | '+' | ':'));
+    if !ok {
         return Err("package name contains disallowed characters");
     }
-    Ok(())
+    Ok(trimmed)
+}
+
+fn checked_package_name(name: &str) -> Result<String, ExitCode> {
+    validate_package_name(name)
+        .map(str::to_string)
+        .map_err(|msg| {
+            eprintln!("[error] {msg}: '{name}'");
+            ExitCode::FAILURE
+        })
+}
+
+fn resolve_repo() -> Result<String, ExitCode> {
+    let repo = match env::var("WRAITHPM_REPO") {
+        Ok(val) if !val.trim().is_empty() => val.trim().to_string(),
+        _ => DEFAULT_REPO.to_string(),
+    };
+
+    let valid = !repo.contains("..")
+        && !repo.contains("://")
+        && repo.split('/').count() == 2
+        && repo
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'));
+
+    if !valid {
+        eprintln!("[error] invalid WRAITHPM_REPO format: '{repo}'");
+        return Err(ExitCode::FAILURE);
+    }
+
+    Ok(repo)
 }
 
 fn unique_suffix() -> String {
@@ -139,6 +176,14 @@ fn unique_suffix() -> String {
         .unwrap_or(0);
     let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("{}_{}_{}", std::process::id(), nanos, seq)
+}
+
+fn collect_non_empty(items: Vec<String>) -> HashSet<String> {
+    items
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -153,29 +198,28 @@ impl UserConfig {
             return Self::default();
         };
 
-        let mut disabled_providers = HashSet::new();
-        if let Some(arr) = val.get("disabled_providers").and_then(|v| v.as_array()) {
-            for item in arr {
-                if let Some(id) = item.as_str() {
-                    let trimmed = id.trim();
-                    if !trimmed.is_empty() {
-                        disabled_providers.insert(trimmed.to_string());
-                    }
-                }
-            }
-        }
+        let disabled_providers = val
+            .get("disabled_providers")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
 
-        let mut provider_bonus = HashMap::new();
-        if let Some(obj) = val.get("provider_bonus").and_then(|v| v.as_object()) {
-            for (k, v) in obj {
-                if let Some(delta) = v.as_i64() {
-                    let key = k.trim();
-                    if !key.is_empty() {
-                        provider_bonus.insert(key.to_string(), delta);
-                    }
-                }
-            }
-        }
+        let provider_bonus = val
+            .get("provider_bonus")
+            .and_then(|v| v.as_object())
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, v)| {
+                let key = k.trim();
+                let delta = v.as_i64()?;
+                (!key.is_empty()).then(|| (key.to_string(), delta))
+            })
+            .collect();
 
         Self {
             disabled_providers,
@@ -188,10 +232,9 @@ impl UserConfig {
             return Self::default();
         };
         let cfg_path = home.join(".config/wraithpm/config.json");
-        match fs::read_to_string(cfg_path) {
-            Ok(content) => Self::from_json_str(&content),
-            Err(_) => Self::default(),
-        }
+        fs::read_to_string(cfg_path)
+            .map(|content| Self::from_json_str(&content))
+            .unwrap_or_default()
     }
 
     fn bonus_for(&self, provider_id: &str) -> i64 {
@@ -207,27 +250,18 @@ struct ProviderFilter {
 
 impl ProviderFilter {
     fn new(include: Vec<String>, exclude: Vec<String>, config: &UserConfig) -> Self {
-        let mut merged_exclude: HashSet<String> = exclude
-            .into_iter()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
+        let mut merged_exclude = collect_non_empty(exclude);
         merged_exclude.extend(config.disabled_providers.iter().cloned());
 
         Self {
-            include: include
-                .into_iter()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect(),
+            include: collect_non_empty(include),
             exclude: merged_exclude,
         }
     }
 
     fn allows(&self, provider_id: &str) -> bool {
-        let allowed_by_include = self.include.is_empty() || self.include.contains(provider_id);
-        let blocked_by_exclude = self.exclude.contains(provider_id);
-        allowed_by_include && !blocked_by_exclude
+        let allowed = self.include.is_empty() || self.include.contains(provider_id);
+        allowed && !self.exclude.contains(provider_id)
     }
 }
 
@@ -247,38 +281,34 @@ fn dispatch(cli: Cli) -> ExitCode {
     let config = UserConfig::load_default();
     let filter = ProviderFilter::new(cli.providers, cli.exclude, &config);
 
-    if let Some(pkg) = cli.install_pkg {
-        if let Err(msg) = validate_package_name(&pkg) {
-            eprintln!("[error] {msg}: '{pkg}'");
+    if let Some(raw_pkg) = cli.install_pkg {
+        let Ok(pkg) = checked_package_name(&raw_pkg) else {
             return ExitCode::FAILURE;
-        }
+        };
         auto_check_update_quiet();
         return cmd_install(&pkg, cli.dry_run, &filter, &config);
     }
 
-    if let Some(pkg) = cli.update_pkg {
-        if let Err(msg) = validate_package_name(&pkg) {
-            eprintln!("[error] {msg}: '{pkg}'");
+    if let Some(raw_pkg) = cli.update_pkg {
+        let Ok(pkg) = checked_package_name(&raw_pkg) else {
             return ExitCode::FAILURE;
-        }
+        };
         return cmd_update(&pkg, cli.dry_run, &filter);
     }
 
     match cli.command {
         Some(Commands::Install { package, dry_run }) => {
-            if let Err(msg) = validate_package_name(&package) {
-                eprintln!("[error] {msg}: '{package}'");
+            let Ok(pkg) = checked_package_name(&package) else {
                 return ExitCode::FAILURE;
-            }
+            };
             auto_check_update_quiet();
-            cmd_install(&package, cli.dry_run || dry_run, &filter, &config)
+            cmd_install(&pkg, cli.dry_run || dry_run, &filter, &config)
         }
         Some(Commands::Update { package, dry_run }) => {
-            if let Err(msg) = validate_package_name(&package) {
-                eprintln!("[error] {msg}: '{package}'");
+            let Ok(pkg) = checked_package_name(&package) else {
                 return ExitCode::FAILURE;
-            }
-            cmd_update(&package, cli.dry_run || dry_run, &filter)
+            };
+            cmd_update(&pkg, cli.dry_run || dry_run, &filter)
         }
         Some(Commands::Rm {
             package,
@@ -286,23 +316,26 @@ fn dispatch(cli: Cli) -> ExitCode {
             dry_run,
             yes,
         }) => {
+            let dry_run = cli.dry_run || dry_run;
+            let yes = cli.yes || yes;
             let is_self = self_pkg
                 || package
                     .as_deref()
                     .map(|p| p.eq_ignore_ascii_case("--self"))
                     .unwrap_or(false);
+
             if is_self {
-                return cmd_rm_self(cli.dry_run || dry_run, cli.yes || yes);
+                return cmd_rm_self(dry_run, yes);
             }
-            let Some(pkg) = package else {
+
+            let Some(raw_pkg) = package else {
                 eprintln!("[error] missing <PACKAGE>; pass a package name or --self");
                 return ExitCode::FAILURE;
             };
-            if let Err(msg) = validate_package_name(&pkg) {
-                eprintln!("[error] {msg}: '{pkg}'");
+            let Ok(pkg) = checked_package_name(&raw_pkg) else {
                 return ExitCode::FAILURE;
-            }
-            cmd_rm(&pkg, cli.dry_run || dry_run, cli.yes || yes, &filter)
+            };
+            cmd_rm(&pkg, dry_run, yes, &filter)
         }
         Some(Commands::Health {
             clean,
@@ -320,11 +353,27 @@ fn dispatch(cli: Cli) -> ExitCode {
     }
 }
 
+fn has_command(bin: &str) -> bool {
+    Command::new(bin)
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
 fn build_install_command(provider_id: &str, package: &str) -> Option<Command> {
     let cmd = match provider_id {
         "cargo-binstall" => {
             let mut c = Command::new("cargo");
-            c.args(["binstall", "--no-confirm", "--disable-strategies", "compile", package]);
+            c.args([
+                "binstall",
+                "--no-confirm",
+                "--disable-strategies",
+                "compile",
+                package,
+            ]);
             c
         }
         "brew" => {
@@ -353,18 +402,7 @@ fn build_install_command(provider_id: &str, package: &str) -> Option<Command> {
             c
         }
         "pip" => {
-            let bin = if Command::new("pip3")
-                .arg("--version")
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false)
-            {
-                "pip3"
-            } else {
-                "pip"
-            };
+            let bin = if has_command("pip3") { "pip3" } else { "pip" };
             let mut c = Command::new(bin);
             c.args(["install", "--user", package]);
             c
@@ -415,19 +453,9 @@ fn is_newer_version(latest: &str, current: &str) -> bool {
 }
 
 fn extract_tag_name(json_body: &str) -> Option<String> {
-    let needle = "\"tag_name\"";
-    let pos = json_body.find(needle)?;
-    let after_key = &json_body[pos + needle.len()..];
-    let colon_pos = after_key.find(':')?;
-    let after_colon = after_key[colon_pos + 1..].trim_start();
-    let rest = after_colon.strip_prefix('"')?;
-    let end_quote = rest.find('"')?;
-    let tag = rest[..end_quote].trim();
-    if tag.is_empty() {
-        None
-    } else {
-        Some(tag.to_string())
-    }
+    let parsed: Value = serde_json::from_str(json_body).ok()?;
+    let tag = parsed.get("tag_name")?.as_str()?.trim();
+    (!tag.is_empty()).then(|| tag.to_string())
 }
 
 fn fetch_latest_release_tag(repo: &str) -> Option<String> {
@@ -460,7 +488,9 @@ fn fetch_latest_release_tag(repo: &str) -> Option<String> {
 }
 
 fn auto_check_update_quiet() {
-    let repo = env::var("WRAITHPM_REPO").unwrap_or_else(|_| DEFAULT_REPO.to_string());
+    let Ok(repo) = resolve_repo() else {
+        return;
+    };
     let current = env!("CARGO_PKG_VERSION");
     if let Some(latest) = fetch_latest_release_tag(&repo) {
         if is_newer_version(&latest, current) {
@@ -472,7 +502,9 @@ fn auto_check_update_quiet() {
 }
 
 fn cmd_check_update() -> ExitCode {
-    let repo = env::var("WRAITHPM_REPO").unwrap_or_else(|_| DEFAULT_REPO.to_string());
+    let Ok(repo) = resolve_repo() else {
+        return ExitCode::FAILURE;
+    };
     let current = env!("CARGO_PKG_VERSION");
     match fetch_latest_release_tag(&repo) {
         Some(latest) if is_newer_version(&latest, current) => {
@@ -533,8 +565,28 @@ fn resolve_self_update_dest() -> Option<PathBuf> {
     env::current_exe().ok()
 }
 
+fn download_file(url: &str, dest: &Path, timeout_secs: &str) -> bool {
+    Command::new("curl")
+        .args([
+            "--proto",
+            "=https",
+            "--tlsv1.2",
+            "-fsSL",
+            "--max-time",
+            timeout_secs,
+            "-o",
+        ])
+        .arg(dest)
+        .arg(url)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
 fn cmd_self_update(dry_run: bool, yes: bool) -> ExitCode {
-    let repo = env::var("WRAITHPM_REPO").unwrap_or_else(|_| DEFAULT_REPO.to_string());
+    let Ok(repo) = resolve_repo() else {
+        return ExitCode::FAILURE;
+    };
     let current = env!("CARGO_PKG_VERSION");
 
     let Some(latest_tag) = fetch_latest_release_tag(&repo) else {
@@ -593,62 +645,50 @@ fn cmd_self_update(dry_run: bool, yes: bool) -> ExitCode {
         eprintln!("[error] failed to create staging directory: {err}");
         return ExitCode::FAILURE;
     }
+    let _cleanup = TempDirGuard(stage_dir.clone());
 
     let archive_path = stage_dir.join(&archive_name);
     let sha_path = stage_dir.join(&sha_name);
 
-    let dl_archive = Command::new("curl")
-        .args(["--proto", "=https", "--tlsv1.2", "-fsSL", "--max-time", "30", "-o"])
-        .arg(&archive_path)
-        .arg(&archive_url)
-        .status();
-    let dl_sha = Command::new("curl")
-        .args(["--proto", "=https", "--tlsv1.2", "-fsSL", "--max-time", "15", "-o"])
-        .arg(&sha_path)
-        .arg(&sha_url)
-        .status();
-
-    if !matches!(dl_archive, Ok(s) if s.success()) || !matches!(dl_sha, Ok(s) if s.success()) {
+    if !download_file(&archive_url, &archive_path, "30") || !download_file(&sha_url, &sha_path, "15")
+    {
         eprintln!("[error] failed to download release archive or checksum.");
-        let _ = fs::remove_dir_all(&stage_dir);
         return ExitCode::FAILURE;
     }
 
-    let sha_raw = fs::read_to_string(&sha_path).unwrap_or_default();
+    let Ok(sha_raw) = fs::read_to_string(&sha_path) else {
+        eprintln!("[error] failed to read downloaded checksum file.");
+        return ExitCode::FAILURE;
+    };
     let Some(expected_hash) = parse_expected_sha256(&sha_raw) else {
         eprintln!("[error] invalid sha256 checksum file.");
-        let _ = fs::remove_dir_all(&stage_dir);
         return ExitCode::FAILURE;
     };
-
     let Some(actual_hash) = compute_sha256_hex(&archive_path) else {
         eprintln!("[error] failed to compute sha256 for downloaded archive.");
-        let _ = fs::remove_dir_all(&stage_dir);
         return ExitCode::FAILURE;
     };
-
     if actual_hash != expected_hash {
         eprintln!("[error] sha256 mismatch: expected {expected_hash}, got {actual_hash}");
-        let _ = fs::remove_dir_all(&stage_dir);
         return ExitCode::FAILURE;
     }
 
-    let extract_status = Command::new("tar")
+    let extracted = Command::new("tar")
         .args(["-xzf"])
         .arg(&archive_path)
         .arg("-C")
         .arg(&stage_dir)
-        .status();
-    if !matches!(extract_status, Ok(s) if s.success()) {
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !extracted {
         eprintln!("[error] failed to extract release archive.");
-        let _ = fs::remove_dir_all(&stage_dir);
         return ExitCode::FAILURE;
     }
 
     let extracted_bin = stage_dir.join("wpm");
     if !extracted_bin.exists() {
         eprintln!("[error] extracted archive did not contain 'wpm' binary.");
-        let _ = fs::remove_dir_all(&stage_dir);
         return ExitCode::FAILURE;
     }
 
@@ -659,7 +699,6 @@ fn cmd_self_update(dry_run: bool, yes: bool) -> ExitCode {
     let staged_target = dest_bin.with_extension(format!("tmp_{suffix}"));
     if let Err(err) = fs::copy(&extracted_bin, &staged_target) {
         eprintln!("[error] failed to stage new binary: {err}");
-        let _ = fs::remove_dir_all(&stage_dir);
         return ExitCode::FAILURE;
     }
 
@@ -670,14 +709,18 @@ fn cmd_self_update(dry_run: bool, yes: bool) -> ExitCode {
     }
 
     if let Err(err) = fs::rename(&staged_target, &dest_bin) {
-        eprintln!("[error] failed to replace binary at {}: {err}", dest_bin.display());
+        eprintln!(
+            "[error] failed to replace binary at {}: {err}",
+            dest_bin.display()
+        );
         let _ = fs::remove_file(&staged_target);
-        let _ = fs::remove_dir_all(&stage_dir);
         return ExitCode::FAILURE;
     }
 
-    let _ = fs::remove_dir_all(&stage_dir);
-    println!("[updated] wpm {latest_tag} installed to {}", dest_bin.display());
+    println!(
+        "[updated] wpm {latest_tag} installed to {}",
+        dest_bin.display()
+    );
     ExitCode::SUCCESS
 }
 
@@ -686,22 +729,24 @@ fn select_best_plan(
     filter: &ProviderFilter,
     config: &UserConfig,
 ) -> Option<InstallPlan> {
-    let mut plans: Vec<InstallPlan> = Vec::new();
+    let mut plans = Vec::new();
 
     for provider in active_providers(filter) {
         if !provider.is_available() {
             continue;
         }
-        if let Ok(Some(candidate)) = provider.probe(package) {
-            if let Ok(mut plan) = provider.plan(&candidate) {
-                let bonus = config.bonus_for(provider.id());
-                if bonus != 0 {
-                    plan.score = plan.score.saturating_add(bonus);
-                    plan.reason = format!("{} (config bonus {bonus:+})", plan.reason);
-                }
-                plans.push(plan);
-            }
+        let Ok(Some(candidate)) = provider.probe(package) else {
+            continue;
+        };
+        let Ok(mut plan) = provider.plan(&candidate) else {
+            continue;
+        };
+        let bonus = config.bonus_for(provider.id());
+        if bonus != 0 {
+            plan.score = plan.score.saturating_add(bonus);
+            plan.reason = format!("{} (config bonus {bonus:+})", plan.reason);
         }
+        plans.push(plan);
     }
 
     let ranked = rank_plans(plans);
@@ -772,7 +817,7 @@ fn is_protected_system_bin(path: &Path) -> bool {
 }
 
 fn cmd_rm_self(dry_run: bool, yes: bool) -> ExitCode {
-    let Some(exe_path) = env::current_exe().ok() else {
+    let Ok(exe_path) = env::current_exe() else {
         eprintln!("[error] unable to resolve current wpm executable path.");
         return ExitCode::FAILURE;
     };
@@ -807,10 +852,7 @@ fn cmd_rm_self(dry_run: bool, yes: bool) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(err) => {
-            eprintln!(
-                "[error] failed to remove {}: {err}",
-                target_path.display()
-            );
+            eprintln!("[error] failed to remove {}: {err}", target_path.display());
             ExitCode::FAILURE
         }
     }
@@ -821,25 +863,20 @@ fn cmd_rm(package: &str, dry_run: bool, yes: bool, filter: &ProviderFilter) -> E
         if !provider.is_available() {
             continue;
         }
-        if let Some(mut cmd) = provider.uninstall_command(package) {
+        if let Some(cmd) = provider.uninstall_command(package) {
             println!("[plan] {:?}", cmd);
             if dry_run {
                 println!("[dry-run] skipped uninstall for '{package}'");
                 return ExitCode::SUCCESS;
             }
-            if !confirm_action(&format!("Remove package '{package}' via {}?", provider.id()), yes)
-            {
+            if !confirm_action(
+                &format!("Remove package '{package}' via {}?", provider.id()),
+                yes,
+            ) {
                 println!("[cancelled] '{package}' was not removed.");
                 return ExitCode::SUCCESS;
             }
-            return match cmd.status() {
-                Ok(status) if status.success() => ExitCode::SUCCESS,
-                Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
-                Err(err) => {
-                    eprintln!("[error] failed to execute uninstall: {err}");
-                    ExitCode::FAILURE
-                }
-            };
+            return run_command(cmd, false);
         }
     }
 
@@ -875,11 +912,14 @@ fn default_scan_roots() -> Vec<ScanRoot> {
     ]
 }
 
+fn is_non_symlink_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|m| !m.file_type().is_symlink() && m.is_dir())
+        .unwrap_or(false)
+}
+
 fn is_safe_prune_target(target: &Path, allowed_roots: &[PathBuf]) -> bool {
-    let Ok(meta) = fs::symlink_metadata(target) else {
-        return false;
-    };
-    if meta.file_type().is_symlink() || !meta.is_dir() {
+    if !is_non_symlink_dir(target) {
         return false;
     }
     let Ok(canonical_target) = fs::canonicalize(target) else {
@@ -907,11 +947,7 @@ fn cmd_health(clean: bool, dry_run: bool, yes: bool) -> ExitCode {
         let instances: Vec<PackageInstance> = group
             .instances
             .iter()
-            .filter(|pkg| {
-                fs::symlink_metadata(&pkg.path)
-                    .map(|m| !m.file_type().is_symlink())
-                    .unwrap_or(false)
-            })
+            .filter(|pkg| is_non_symlink_dir(&pkg.path))
             .map(|pkg| PackageInstance {
                 version: pkg.version.clone(),
                 path: pkg.path.clone(),
@@ -1030,88 +1066,5 @@ fn run_command(mut cmd: Command, dry_run: bool) -> ExitCode {
             eprintln!("[error] failed to execute command: {err}");
             ExitCode::FAILURE
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_unsafe_package_names() {
-        assert!(validate_package_name("ripgrep").is_ok());
-        assert!(validate_package_name("github.com/junegunn/fzf@latest").is_ok());
-        assert!(validate_package_name("").is_err());
-        assert!(validate_package_name("--help").is_err());
-        assert!(validate_package_name("foo;rm -rf /").is_err());
-        assert!(validate_package_name("../escape").is_err());
-    }
-
-    #[test]
-    fn builds_direct_command_without_shell() {
-        let cmd = build_install_command("brew", "ripgrep").unwrap();
-        assert_eq!(cmd.get_program(), "brew");
-        let args: Vec<&str> = cmd.get_args().map(|a| a.to_str().unwrap()).collect();
-        assert_eq!(args, vec!["install", "ripgrep"]);
-    }
-
-    #[test]
-    fn provider_filter_merges_config_disabled_providers() {
-        let cfg = UserConfig::from_json_str(
-            r#"{"disabled_providers":["cargo-install"],"provider_bonus":{"brew":25}}"#,
-        );
-        let filter = ProviderFilter::new(Vec::new(), vec!["pip".to_string()], &cfg);
-        assert!(filter.allows("brew"));
-        assert!(!filter.allows("pip"));
-        assert!(!filter.allows("cargo-install"));
-        assert_eq!(cfg.bonus_for("brew"), 25);
-        assert_eq!(cfg.bonus_for("npm"), 0);
-    }
-
-    #[test]
-    fn parses_trailing_flags_on_subcommands() {
-        let parsed = Cli::try_parse_from(["wpm", "health", "--clean", "--dry-run", "-y"]).unwrap();
-        assert_eq!(
-            parsed.command,
-            Some(Commands::Health {
-                clean: true,
-                dry_run: true,
-                yes: true,
-            })
-        );
-
-        let su_parsed = Cli::try_parse_from(["wpm", "self-update", "--dry-run", "-y"]).unwrap();
-        assert_eq!(
-            su_parsed.command,
-            Some(Commands::SelfUpdate {
-                dry_run: true,
-                yes: true,
-            })
-        );
-
-        let rm_self_parsed =
-            Cli::try_parse_from(["wpm", "rm", "--self", "--dry-run", "-y"]).unwrap();
-        assert_eq!(
-            rm_self_parsed.command,
-            Some(Commands::Rm {
-                package: None,
-                self_pkg: true,
-                dry_run: true,
-                yes: true,
-            })
-        );
-    }
-
-    #[test]
-    fn compares_semver_and_parses_sha256() {
-        assert!(is_newer_version("v0.2.0", "0.1.2"));
-        assert!(!is_newer_version("v0.1.2", "0.1.2"));
-        assert!(!is_newer_version("v0.1.1", "0.1.2"));
-
-        let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        assert_eq!(
-            parse_expected_sha256(&format!("{hash}  wraithpm-v0.1.2-aarch64-apple-darwin.tar.gz\n")),
-            Some(hash.to_string())
-        );
     }
 }

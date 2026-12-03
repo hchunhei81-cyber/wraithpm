@@ -21,7 +21,7 @@ WraithPM 是一个路由层，不是包管理器数据库；它不会维护软�
 安装脚本会在有适用于当前平台的 Release 压缩包时下载该文件。如果没有可用压缩包，脚本会回退到源码构建，因此需要安装 `cargo` 和 `git`。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.3/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.4/install.sh | bash
 ```
 
 脚本目前识别 macOS Apple Silicon 和 Intel，以及 Linux x86_64 和 aarch64/arm64。默认安装目录为 `/usr/local/bin`。
@@ -31,15 +31,15 @@ curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.3/in
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `WRAITHPM_INSTALL_DIR` | `/usr/local/bin` | 安装 `wpm` 可执行文件的目录。 |
-| `WRAITHPM_VERSION` | `v1.0.3` | 要安装的 Release 标签。 |
+| `WRAITHPM_VERSION` | `v1.0.4` | 要安装的 Release 标签。 |
 | `WRAITHPM_REPO` | `hchunhei81-cyber/wraithpm` | `owner/repo` 格式的 GitHub 仓库路径。 |
 
 例如，将程序安装到用户自己的目录：
 
 ```bash
-export WRAITHPM_VERSION=v1.0.3
+export WRAITHPM_VERSION=v1.0.4
 export WRAITHPM_INSTALL_DIR="$HOME/.local/bin"
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.3/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.4/install.sh | bash
 ```
 
 如果想先检查脚本，可以先下载，再阅读脚本内容，然后手动执行。

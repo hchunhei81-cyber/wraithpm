@@ -1,13 +1,17 @@
+use std::cmp::Ordering;
 use wraithpm_core::InstallPlan;
 
+fn compare_plans(a: &InstallPlan, b: &InstallPlan) -> Ordering {
+    b.score
+        .cmp(&a.score)
+        .then_with(|| a.candidate.provider_id.cmp(&b.candidate.provider_id))
+        .then_with(|| a.candidate.name.cmp(&b.candidate.name))
+}
+
 /// Ranks candidate installation plans from highest score to lowest score,
-/// breaking ties deterministically by provider identifier.
+/// breaking ties deterministically by provider identifier and package name.
 pub fn rank_plans(mut plans: Vec<InstallPlan>) -> Vec<InstallPlan> {
-    plans.sort_by(|a, b| {
-        b.score
-            .cmp(&a.score)
-            .then_with(|| a.candidate.provider_id.cmp(&b.candidate.provider_id))
-    });
+    plans.sort_by(compare_plans);
     plans
 }
 
