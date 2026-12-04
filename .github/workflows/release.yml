@@ -58,6 +58,7 @@ jobs:
 
           # Linux arm64 & Linux x86_64
           for linux_target in aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+            rustup target add "$linux_target"
             cargo zigbuild --release -p wraithpm-cli --target "$linux_target"
             package_bin "$linux_target" "target/${linux_target}/release/wpm"
           done
