@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain and cross targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu
+          components: clippy
+
+      - name: Install zig and cargo-zigbuild
+        run: |
+          brew install zig cargo-zigbuild
+
+      - name: Run clippy and workspace tests
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+      - name: Build and package release archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          DIST_DIR="${RUNNER_TEMP}/wraithpm-dist-${VERSION}"
+          mkdir -p "$DIST_DIR"
+
+          package_bin() {
+            local target_triple="$1"
+            local bin_path="$2"
+            local pkg_dir="${DIST_DIR}/pkg-${target_triple}"
+            local archive="${DIST_DIR}/wraithpm-${VERSION}-${target_triple}.tar.gz"
+
+            mkdir -p "$pkg_dir"
+            cp "$bin_path" "${pkg_dir}/wpm"
+            chmod 0755 "${pkg_dir}/wpm"
+            tar -czf "$archive" -C "$pkg_dir" wpm
+            shasum -a 256 "$archive" > "${archive}.sha256"
+          }
+
+          # macOS arm64
+          cargo build --release -p wraithpm-cli --target aarch64-apple-darwin
+          package_bin "aarch64-apple-darwin" "target/aarch64-apple-darwin/release/wpm"
+
+          # Linux arm64 & Linux x86_64
+          for linux_target in aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+            cargo zigbuild --release -p wraithpm-cli --target "$linux_target"
+            package_bin "$linux_target" "target/${linux_target}/release/wpm"
+          done
+
+          ls -lh "$DIST_DIR"/*.tar.gz "$DIST_DIR"/*.sha256
+
+      - name: Publish GitHub Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          DIST_DIR="${RUNNER_TEMP}/wraithpm-dist-${VERSION}"
+
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release upload "$VERSION" "$DIST_DIR"/*.tar.gz "$DIST_DIR"/*.sha256 --clobber
+          else
+            gh release create "$VERSION" "$DIST_DIR"/*.tar.gz "$DIST_DIR"/*.sha256 \
+              --title "WraithPM ${VERSION}" \
+              --generate-notes
+          fi
