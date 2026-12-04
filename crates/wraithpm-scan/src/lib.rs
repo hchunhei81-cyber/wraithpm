@@ -159,6 +159,37 @@ pub fn dir_size(path: &Path) -> u64 {
         .fold(0u64, u64::saturating_add)
 }
 
+pub fn filter_duplicates_by_name(
+    groups: &[DuplicateGroup],
+    filter: Option<&str>,
+) -> Vec<DuplicateGroup> {
+    let Some(raw) = filter.map(str::trim).filter(|s| !s.is_empty()) else {
+        return groups.to_vec();
+    };
+    let needle = raw.to_ascii_lowercase();
+    groups
+        .iter()
+        .filter(|g| g.name.to_ascii_lowercase().contains(&needle))
+        .cloned()
+        .collect()
+}
+
+pub fn format_human_bytes(bytes: u64) -> String {
+    const KB: u64 = 1024;
+    const MB: u64 = KB * 1024;
+    const GB: u64 = MB * 1024;
+
+    if bytes >= GB {
+        format!("{:.2} GiB", bytes as f64 / GB as f64)
+    } else if bytes >= MB {
+        format!("{:.2} MiB", bytes as f64 / MB as f64)
+    } else if bytes >= KB {
+        format!("{:.2} KiB", bytes as f64 / KB as f64)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,5 +281,24 @@ mod tests {
         assert_eq!(dir_size(&p2), 10);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn filters_duplicates_and_formats_bytes() {
+        let groups = vec![
+            DuplicateGroup {
+                name: "ripgrep".to_string(),
+                instances: vec![],
+            },
+            DuplicateGroup {
+                name: "fd-find".to_string(),
+                instances: vec![],
+            },
+        ];
+        let filtered = filter_duplicates_by_name(&groups, Some("RIP"));
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].name, "ripgrep");
+        assert_eq!(format_human_bytes(512), "512 B");
+        assert_eq!(format_human_bytes(2048), "2.00 KiB");
     }
 }

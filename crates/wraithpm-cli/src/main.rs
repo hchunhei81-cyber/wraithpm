@@ -12,7 +12,8 @@ use wraithpm_core::{InstallPlan, Provider};
 use wraithpm_providers::default_providers;
 use wraithpm_router::{best_plan, rank_plans};
 use wraithpm_scan::{
-    dir_size, find_duplicates, partition_duplicates, scan_roots, PackageInstance, ScanRoot,
+    dir_size, filter_duplicates_by_name, find_duplicates, format_human_bytes, partition_duplicates,
+    scan_roots, PackageInstance, ScanRoot,
 };
 
 const DEFAULT_REPO: &str = "hchunhei81-cyber/wraithpm";
@@ -48,6 +49,10 @@ struct Cli {
     /// Skip confirmation prompts
     #[arg(short = 'y', long = "yes")]
     yes: bool,
+
+    /// Emit machine-readable JSON output where supported
+    #[arg(long = "json", global = true)]
+    json: bool,
 
     #[command(subcommand)]
     command: Option<Commands>,
@@ -91,12 +96,19 @@ enum Commands {
         #[arg(long = "clean")]
         clean: bool,
 
+        /// Filter duplicate groups by package name (case-insensitive substring)
+        #[arg(long = "package")]
+        package: Option<String>,
+
         #[arg(long = "dry-run")]
         dry_run: bool,
 
         #[arg(short = 'y', long = "yes")]
         yes: bool,
     },
+
+    /// List registered package providers and availability
+    Providers,
 
     /// Check GitHub Releases for a newer wpm version
     CheckUpdate,
@@ -339,15 +351,19 @@ fn dispatch(cli: Cli) -> ExitCode {
         }
         Some(Commands::Health {
             clean,
+            package,
             dry_run,
             yes,
-        }) => cmd_health(clean, cli.dry_run || dry_run, cli.yes || yes),
+        }) => cmd_health(clean, package, cli.dry_run || dry_run, cli.yes || yes),
+        Some(Commands::Providers) => cmd_providers(cli.json),
         Some(Commands::CheckUpdate) => cmd_check_update(),
         Some(Commands::SelfUpdate { dry_run, yes }) => {
             cmd_self_update(cli.dry_run || dry_run, cli.yes || yes)
         }
         None => {
-            println!("Usage: wpm -I <pkg> | -U <pkg> | rm <pkg> | health | check-update | self-update");
+            println!(
+                "Usage: wpm -I <pkg> | -U <pkg> | rm <pkg> | health | check-update | self-update"
+            );
             ExitCode::SUCCESS
         }
     }
@@ -650,7 +666,8 @@ fn cmd_self_update(dry_run: bool, yes: bool) -> ExitCode {
     let archive_path = stage_dir.join(&archive_name);
     let sha_path = stage_dir.join(&sha_name);
 
-    if !download_file(&archive_url, &archive_path, "30") || !download_file(&sha_url, &sha_path, "15")
+    if !download_file(&archive_url, &archive_path, "30")
+        || !download_file(&sha_url, &sha_path, "15")
     {
         eprintln!("[error] failed to download release archive or checksum.");
         return ExitCode::FAILURE;
@@ -934,11 +951,41 @@ fn is_safe_prune_target(target: &Path, allowed_roots: &[PathBuf]) -> bool {
     })
 }
 
-fn cmd_health(clean: bool, dry_run: bool, yes: bool) -> ExitCode {
+fn cmd_providers(json_out: bool) -> ExitCode {
+    let providers = default_providers();
+    let rows: Vec<serde_json::Value> = providers
+        .iter()
+        .map(|p| {
+            serde_json::json!({
+                "id": p.id(),
+                "available": p.is_available(),
+            })
+        })
+        .collect();
+
+    if json_out {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".to_string())
+        );
+    } else {
+        for p in &providers {
+            let status = if p.is_available() {
+                "available"
+            } else {
+                "unavailable"
+            };
+            println!("  {:<16} {}", p.id(), status);
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn cmd_health(clean: bool, package: Option<String>, dry_run: bool, yes: bool) -> ExitCode {
     let roots = default_scan_roots();
     let allowed_roots: Vec<PathBuf> = roots.iter().map(|r| r.path.clone()).collect();
     let found = scan_roots(&roots);
-    let groups = find_duplicates(&found);
+    let groups = filter_duplicates_by_name(&find_duplicates(&found), package.as_deref());
 
     let mut removable_targets: Vec<PackageInstance> = Vec::new();
     let mut reclaimable_bytes: u64 = 0;
@@ -978,9 +1025,10 @@ fn cmd_health(clean: bool, dry_run: bool, yes: bool) -> ExitCode {
     }
 
     println!(
-        "Found {} duplicate group(s), {} older instance(s) (~{} bytes).",
+        "Found {} duplicate group(s), {} older instance(s) (~{} / {} bytes).",
         groups.len(),
         removable_targets.len(),
+        format_human_bytes(reclaimable_bytes),
         reclaimable_bytes
     );
 

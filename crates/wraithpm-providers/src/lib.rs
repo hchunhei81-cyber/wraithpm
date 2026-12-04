@@ -62,7 +62,13 @@ fn go_env_value(key: &str) -> Option<String> {
 
 fn pip_bin() -> &'static str {
     static BIN: OnceLock<&'static str> = OnceLock::new();
-    BIN.get_or_init(|| if command_exists("pip3") { "pip3" } else { "pip" })
+    BIN.get_or_init(|| {
+        if command_exists("pip3") {
+            "pip3"
+        } else {
+            "pip"
+        }
+    })
 }
 
 pub fn default_providers() -> Vec<Box<dyn Provider>> {
@@ -221,7 +227,10 @@ impl Provider for BrewProvider {
         };
         let reason = match candidate.artifact_kind {
             ArtifactKind::PrebuiltBinary => {
-                format!("Homebrew bottle with {} dependencies", candidate.dependency_count)
+                format!(
+                    "Homebrew bottle with {} dependencies",
+                    candidate.dependency_count
+                )
             }
             ArtifactKind::SourceBuild => {
                 format!(
@@ -341,9 +350,9 @@ impl Provider for GoProvider {
             return None;
         }
 
-        let bin_dir = go_env_value("GOBIN").map(PathBuf::from).or_else(|| {
-            go_env_value("GOPATH").map(|gopath| PathBuf::from(gopath).join("bin"))
-        })?;
+        let bin_dir = go_env_value("GOBIN")
+            .map(PathBuf::from)
+            .or_else(|| go_env_value("GOPATH").map(|gopath| PathBuf::from(gopath).join("bin")))?;
 
         let mut cmd = Command::new("rm");
         cmd.arg("-f").arg(bin_dir.join(bin_name));
@@ -459,7 +468,9 @@ impl Provider for PipProvider {
 
     fn is_available(&self) -> bool {
         static AVAILABLE: OnceLock<bool> = OnceLock::new();
-        cached_available(&AVAILABLE, || command_exists("pip3") || command_exists("pip"))
+        cached_available(&AVAILABLE, || {
+            command_exists("pip3") || command_exists("pip")
+        })
     }
 
     fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
@@ -812,6 +823,96 @@ impl Provider for CargoInstallProvider {
     }
 }
 
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderProbeFailure {
+    pub provider_id: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProbeReport {
+    pub candidates: Vec<PackageCandidate>,
+    pub failures: Vec<ProviderProbeFailure>,
+}
+
+/// Probes providers concurrently with per-provider timeout and error isolation.
+pub fn probe_providers_concurrent(
+    providers: &[Box<dyn Provider>],
+    package: &str,
+    timeout: Duration,
+) -> ProbeReport {
+    let mut report = ProbeReport::default();
+    let pkg = package.trim();
+    if pkg.is_empty() || providers.is_empty() {
+        return report;
+    }
+
+    let available: Vec<&dyn Provider> = providers
+        .iter()
+        .map(|p| p.as_ref())
+        .filter(|p| p.is_available())
+        .collect();
+
+    if available.is_empty() {
+        return report;
+    }
+
+    let (tx, rx) = mpsc::channel();
+    thread::scope(|scope| {
+        for provider in available {
+            let tx = tx.clone();
+            let pid = provider.id();
+            scope.spawn(move || {
+                let res = provider.probe(pkg);
+                let _ = tx.send((pid, res));
+            });
+        }
+        drop(tx);
+
+        let mut pending: std::collections::HashSet<&'static str> = providers
+            .iter()
+            .filter(|p| p.is_available())
+            .map(|p| p.id())
+            .collect();
+
+        while !pending.is_empty() {
+            match rx.recv_timeout(timeout) {
+                Ok((pid, Ok(Some(cand)))) => {
+                    pending.remove(pid);
+                    report.candidates.push(cand);
+                }
+                Ok((pid, Ok(None))) => {
+                    pending.remove(pid);
+                }
+                Ok((pid, Err(err))) => {
+                    pending.remove(pid);
+                    report.failures.push(ProviderProbeFailure {
+                        provider_id: pid.to_string(),
+                        reason: err.to_string(),
+                    });
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    for pid in pending.drain() {
+                        report.failures.push(ProviderProbeFailure {
+                            provider_id: pid.to_string(),
+                            reason: format!("probe timed out after {:?}", timeout),
+                        });
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    pending.clear();
+                }
+            }
+        }
+    });
+
+    report
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -841,5 +942,63 @@ mod tests {
     fn score_plan_clamps_underflow() {
         assert_eq!(score_plan(100, 50), 0);
         assert_eq!(score_plan(500, 3), 470);
+    }
+
+    struct SlowProvider;
+    impl Provider for SlowProvider {
+        fn id(&self) -> &'static str {
+            "slow-mock"
+        }
+        fn is_available(&self) -> bool {
+            true
+        }
+        fn probe(&self, _package: &str) -> Result<Option<PackageCandidate>> {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            Ok(Some(candidate_for(
+                self.id(),
+                "demo",
+                None,
+                ArtifactKind::PrebuiltBinary,
+                0,
+            )))
+        }
+        fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+            Ok(InstallPlan {
+                candidate: candidate.clone(),
+                score: 100,
+                reason: "slow".to_string(),
+                command_preview: "slow".to_string(),
+            })
+        }
+    }
+
+    struct ErrProvider;
+    impl Provider for ErrProvider {
+        fn id(&self) -> &'static str {
+            "err-mock"
+        }
+        fn is_available(&self) -> bool {
+            true
+        }
+        fn probe(&self, _package: &str) -> Result<Option<PackageCandidate>> {
+            Err(Error::CommandFailed("boom".to_string()))
+        }
+        fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+            Ok(InstallPlan {
+                candidate: candidate.clone(),
+                score: 100,
+                reason: "err".to_string(),
+                command_preview: "err".to_string(),
+            })
+        }
+    }
+
+    #[test]
+    fn concurrent_probe_isolates_errors_and_timeouts() {
+        let providers: Vec<Box<dyn Provider>> = vec![Box::new(SlowProvider), Box::new(ErrProvider)];
+        let report =
+            probe_providers_concurrent(&providers, "demo", std::time::Duration::from_millis(25));
+        assert!(report.candidates.is_empty());
+        assert_eq!(report.failures.len(), 2);
     }
 }
