@@ -1,40 +1,69 @@
-# WraithPM (`wpm`)
+# WraithPM
+
+<p>
+  <strong>Multi-ecosystem package router and cache health tool</strong><br/>
+  <code>wpm</code> helps you find and run package-manager commands across developer ecosystems.
+</p>
 
 > **AI disclaimer:** AI-assisted tools may be used to develop this project and write its documentation. AI-generated content can be incomplete or incorrect. Review commands, package plans, and cleanup targets before relying on them.
 
-WraithPM is a local Rust command-line tool for routing package installation across supported package managers and inspecting duplicate package directories in selected caches. It checks which provider tools are available, compares install candidates, and displays the selected command. It does not run a background service.
+WraithPM is a local Rust CLI that:
 
-## What it does
+- probes supported package managers,
+- ranks installation candidates,
+- executes or previews install, update, and remove commands,
+- lists provider availability,
+- scans selected cache directories for duplicate package versions,
+- and can update or uninstall the `wpm` binary itself.
 
-- **Routes installs across ecosystems.** Probe supported providers for a package, rank candidates, and show why each plan received its score.
-- **Lets you control provider selection.** Restrict operations to selected provider IDs, exclude providers, or adjust install-plan scores in a local config file.
-- **Previews before acting.** Use `--dry-run` to see an install, update, removal, or self-update plan without executing that action. Cache cleanup also supports a preview.
-- **Checks selected cache directories.** Find duplicate version-like directories in configured-by-code paths under your home directory and optionally remove older instances.
-- **Checks and updates WraithPM itself.** Query GitHub Releases for a newer version and download a matching release binary with SHA-256 verification.
+It is a routing tool, not a package-manager database. It does not maintain a record of which manager originally installed a package.
 
-WraithPM is a routing layer, not a package manager database. It does not maintain a central inventory of which manager originally installed a package.
+## Contents
 
-## Install
+- [Why WraithPM](#why-wraithpm)
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [Command reference](#command-reference)
+- [Provider routing](#provider-routing)
+- [Provider configuration](#provider-configuration)
+- [Cache health](#cache-health)
+- [Updating and uninstalling WraithPM](#updating-and-uninstalling-wraithpm)
+- [Machine-readable output](#machine-readable-output)
+- [Development](#development)
+- [Safety notes](#safety-notes)
+- [License](#license)
+
+## Why WraithPM
+
+| Capability | What it does |
+| --- | --- |
+| Cross-ecosystem install routing | Queries available providers and shows each candidate plan with a score and command preview. |
+| Deterministic selection | Highest score wins; ties are resolved by provider ID and package name. |
+| Provider control | Include or exclude providers for individual commands or disable them globally in configuration. |
+| Safe previews | `--dry-run` previews install, update, removal, cache cleanup, and self-update actions. |
+| Cache inspection | Reports duplicate version-like directories under known Cargo, pip, uv, npm, and Go cache roots. |
+| Release maintenance | Checks GitHub Releases and verifies downloaded self-update archives with SHA-256. |
+| Local-first operation | Routing and configuration run locally; provider probes invoke their own tools and registries. |
+
+## Installation
 
 ### Install a release
 
-The install script downloads a release archive when one is available for your platform. If the archive is unavailable, it falls back to building from source and therefore requires `cargo` and `git`.
+The installer downloads a SHA-256-verified release archive. The default repository is `hchunhei81-cyber/wraithpm`, and the default install directory is `$HOME/.local/bin`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.7/install.sh | bash
 ```
 
-The script currently recognizes macOS on Apple Silicon and Intel, and Linux on x86_64 and aarch64/arm64. The default destination is `/usr/local/bin`.
+Installer settings:
 
-You can override the install settings with environment variables:
-
-| Variable | Default | Description |
+| Environment variable | Default | Purpose |
 | --- | --- | --- |
-| `WRAITHPM_INSTALL_DIR` | `/usr/local/bin` | Directory where the `wpm` executable is installed. |
-| `WRAITHPM_VERSION` | `v1.0.7` | Release tag to install. |
-| `WRAITHPM_REPO` | `hchunhei81-cyber/wraithpm` | GitHub repository in `owner/repo` form. |
+| `WRAITHPM_INSTALL_DIR` | `$HOME/.local/bin` | Destination directory for the `wpm` executable |
+| `WRAITHPM_VERSION` | `v1.0.7` | Release tag to download |
+| `WRAITHPM_REPO` | `hchunhei81-cyber/wraithpm` | GitHub repository in `owner/repo` format |
 
-For example, to install a different release into a user-owned directory:
+Install a different release into a user-owned directory:
 
 ```bash
 export WRAITHPM_VERSION=v1.0.7
@@ -42,111 +71,192 @@ export WRAITHPM_INSTALL_DIR="$HOME/.local/bin"
 curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.7/install.sh | bash
 ```
 
-If you prefer to inspect the script before running it, download it first and review its contents.
+The install script currently supports:
+
+| Operating system | Architecture |
+| --- | --- |
+| macOS | Apple Silicon (`arm64`) |
+| Linux | `x86_64` |
+| Linux | `aarch64` / `arm64` |
+
+It does not publish an installer archive for Intel macOS. On an unsupported platform, build from source.
 
 ### Build from source
 
-Install the Rust toolchain, then build the CLI:
+```bash
+git clone https://github.com/hchunhei81-cyber/wraithpm.git
+cd wraithpm
+cargo build --release --workspace
+./target/release/wpm --version
+```
+
+Optional: run the built binary directly.
 
 ```bash
-cargo build --release -p wraithpm-cli
-./target/release/wpm --version
+target/release/wpm providers
 ```
 
 ## Quick start
 
 ```bash
-# See candidate providers and the winning install plan without installing
+# Preview the best installation plan
+wpm install ripgrep --dry-run
+
+# Short form
 wpm -I ripgrep --dry-run
 
-# Use only the selected providers for this install
+# Restrict one install to specific providers
 wpm --provider brew,cargo-binstall install ripgrep --dry-run
 
-# Update or remove a package (preview first)
+# Exclude providers for one command
+wpm --exclude pip,pipx update ripgrep --dry-run
+
+# Preview package update or removal
 wpm update fd --dry-run
 wpm rm fd --dry-run
-wpm rm --self --dry-run
 
-# Report duplicate cache directories, then preview cleanup
+# List providers and availability
+wpm providers
+
+# Scan cache directories
 wpm health
-wpm health --clean --dry-run
 
-# Check for and install a newer WraithPM release
+# Preview cache cleanup and filter duplicate groups
+wpm health --package ripgrep --clean --dry-run
+
+# Check for and preview a WraithPM update
 wpm check-update
 wpm self-update --dry-run
 ```
 
-## Commands and options
+## Command reference
 
-| Command | Purpose |
+| Command | Description |
 | --- | --- |
-| `wpm install <PACKAGE>` or `wpm -I <PACKAGE>` | Probe available providers, rank install plans, and run the winning provider command. |
-| `wpm update <PACKAGE>` or `wpm -U <PACKAGE>` | Run the first available provider's supported update command. |
-| `wpm rm <PACKAGE>` | Run the first available provider's supported uninstall command; asks for confirmation unless `--yes` is supplied. |
-| `wpm health` | Scan the selected cache directories and report duplicate package directories without deleting anything. |
-| `wpm health --clean` | Offer to remove older duplicate directories after showing the targets and estimated space to reclaim. |
-| `wpm check-update` | Check GitHub Releases for a newer WraithPM release. |
-| `wpm self-update` | Download and replace the WraithPM binary for a supported platform; the release binary is SHA-256 verified. |
+| `wpm install <PACKAGE>` | Probe providers and execute the highest-ranked install plan. |
+| `wpm -I <PACKAGE>` | Short form of `install`. |
+| `wpm update <PACKAGE>` | Use the first available provider that supports updating the package. |
+| `wpm -U <PACKAGE>` | Short form of `update`. |
+| `wpm rm <PACKAGE>` | Use the first available provider that supports removing the package. |
+| `wpm rm --self` | Preview or remove the currently running `wpm` binary. |
+| `wpm health` | Scan for duplicate package directories without deleting anything. |
+| `wpm providers` | List registered providers and whether their required tools are available. |
+| `wpm check-update` | Compare the installed version with the latest GitHub Release. |
+| `wpm self-update` | Download and replace the `wpm` binary after SHA-256 verification. |
+| `wpm help [COMMAND]` | Show top-level or command-specific help. |
 
-Common options:
+### Options
 
 | Option | Applies to | Description |
 | --- | --- | --- |
-| `--provider ID[,ID...]` | Package operations | Allow only the listed provider IDs. |
-| `--exclude ID[,ID...]` | Package operations | Skip the listed provider IDs. |
-| `--dry-run` | Install, update, remove, health cleanup, self-update | Show or resolve the proposed action without executing it or deleting files. |
-| `-y`, `--yes` | Remove, health cleanup, self-update | Skip the confirmation prompt. |
-| `-h`, `--help` | All commands | Show command help. |
-| `-V`, `--version` | CLI | Print the installed WraithPM version. |
+| `-I`, `--install <PACKAGE>` | CLI | Install a package using the top-level shorthand. |
+| `-U`, `--update <PACKAGE>` | CLI | Update a package using the top-level shorthand. |
+| `--provider <ID[,ID...]>` | Package operations | Allow only the listed provider IDs. |
+| `--exclude <ID[,ID...]>` | Package operations | Skip the listed provider IDs. |
+| `--dry-run` | Install, update, remove, health cleanup, self-update | Preview without executing or deleting. |
+| `-y`, `--yes` | Remove, health cleanup, self-update | Skip confirmation prompts. |
+| `--json` | Providers | Emit machine-readable JSON where supported. |
+| `--clean` | `health` | Offer to remove eligible older duplicate directories. |
+| `--package <NAME>` | `health` | Filter duplicate groups by case-insensitive package-name substring. |
+| `--self` | `rm` | Remove the WraithPM executable instead of a package. |
+| `-h`, `--help` | CLI and subcommands | Print help. |
+| `-V`, `--version` | CLI | Print the WraithPM version. |
 
-The top-level `--dry-run` can be used with a subcommand; `install`, `update`, `rm`, `health`, and `self-update` also accept it directly. See `wpm --help` and `wpm <command> --help` for the exact options available in your installed version.
+The top-level `--dry-run` and `--yes` flags can also be combined with subcommands. Subcommand help is the final authority for flags supported by the installed binary:
 
-### Important routing behavior
+```bash
+wpm --help
+wpm install --help
+wpm health --help
+wpm self-update --help
+```
 
-Install routing probes available providers for the requested package, prints the candidates it can plan, and selects the highest-scoring plan. Ties are resolved by provider ID. Scores are ranking inputs, not guarantees of speed, quality, compatibility, or suitability; available providers and package metadata affect the results.
+## Provider routing
 
-Update and removal are different: WraithPM does not first identify which package manager owns the installed package. It selects the first available provider in its built-in order that supports the requested operation. Use `--provider` to narrow that selection, and review the command before approving a removal.
+### Install ranking
 
-## Supported providers
+Install routing:
 
-Only providers whose required command-line tools are available can participate.
+1. filters providers by `--provider`, `--exclude`, and local configuration,
+2. keeps providers whose required tools are available,
+3. probes each provider for the requested package,
+4. asks the provider to create an install plan,
+5. adds any configured provider bonus,
+6. ranks plans from highest to lowest score,
+7. breaks score ties by provider ID and package name.
 
-| Ecosystem | Provider IDs |
+The score is only a routing hint. It is not a guarantee of speed, quality, compatibility, or package freshness.
+
+### Update and removal behavior
+
+WraithPM does not maintain an ownership database. For `update` and `rm`, it selects the first available provider in built-in provider order that supports the operation.
+
+Use `--provider` to narrow the provider set when update or removal behavior matters:
+
+```bash
+wpm --provider brew update ripgrep --dry-run
+wpm --provider brew rm ripgrep --dry-run
+```
+
+### Supported provider IDs
+
+Only providers with the required command-line tools available participate in routing.
+
+| Ecosystem | Provider ID(s) |
 | --- | --- |
 | Rust | `cargo-binstall`, `cargo-install` |
-| Homebrew | `brew` |
+| macOS Homebrew | `brew` |
 | Go | `go` |
 | Python | `uv`, `pip`, `pipx` |
 | JavaScript | `npm`, `pnpm`, `bun` |
 | GitHub CLI extensions | `gh-ext` |
+| Windows Package Manager | `winget` |
+| Nix | `nix` |
+| Conda | `conda` |
+| Linux Flatpak | `flatpak` |
+| Linux Snap | `snap` |
+| RubyGems | `gem` |
+| LuaRocks | `luarocks` |
 
-Provider IDs are the names to use with `--provider`, `--exclude`, and `provider_bonus`.
+Inspect availability on the current machine:
+
+```bash
+wpm providers
+wpm providers --json
+```
 
 ## Provider configuration
 
-WraithPM optionally reads `~/.config/wraithpm/config.json`. For example:
+WraithPM reads optional user configuration from:
+
+```text
+~/.config/wraithpm/config.json
+```
+
+Example:
 
 ```json
 {
-  "disabled_providers": ["pip"],
+  "disabled_providers": ["pip", "pipx"],
   "provider_bonus": {
     "brew": 25,
+    "cargo-binstall": 40,
     "cargo-install": -50
   }
 }
 ```
 
-- `disabled_providers` excludes providers and is combined with IDs passed to `--exclude`.
-- `provider_bonus` adds a signed integer to a provider's install-plan score before ranking. A positive value raises its ranking; a negative value lowers it.
-- `--provider` further restricts the allowed set when selecting providers.
+- `disabled_providers` is merged with IDs supplied by `--exclude`.
+- `provider_bonus` adds a signed integer to an install-plan score.
+- Positive bonuses raise provider ranking; negative bonuses lower provider ranking.
+- `--provider` further restricts routing.
+- Bonuses affect installation ranking only. They do not change provider availability or guarantee update/removal support.
 
-Configuration bonuses affect install-plan ranking only; they do not change provider availability or guarantee that a provider supports update or removal.
+## Cache health
 
-## Cache health scan and cleanup
+`wpm health` recursively scans these directories below the current user's home directory:
 
-`wpm health` scans these paths below the current user's home directory:
-
-| Ecosystem label | Path |
+| Ecosystem | Scan root |
 | --- | --- |
 | Cargo | `~/.cargo/registry/src` |
 | pip | `~/.cache/pip` |
@@ -154,31 +264,127 @@ Configuration bonuses affect install-plan ranking only; they do not change provi
 | npm | `~/.npm/_cacache` |
 | Go | `~/go/pkg/mod` |
 
-The scanner recursively looks for directories whose names resemble a package name followed by a version. It groups matching names and reports duplicates. Directories with version information are ordered by parsed version components; when version information is unavailable, modification time is used as a fallback.
+Each matching directory name is treated as a package-name/version pair. Matching names are grouped together, and the newer-looking or newest-modified instance is kept when cleanup candidates are calculated.
 
-By default, the command only reports findings. `--clean` proposes deleting older instances and asks for confirmation; `--yes` skips that prompt. Use `--dry-run` with `--clean` to inspect the targets without deleting them. Cleanup is limited to eligible directories under the scan roots, and symlink targets are not pruned.
+```bash
+# Report duplicates
+wpm health
 
-Review the listed paths before cleanup. This scan is based on directory-name patterns rather than package-manager ownership records, and it is not a general-purpose disk cleaner.
+# Filter to package names containing "ripgrep"
+wpm health --package ripgrep
+
+# Preview cleanup targets
+wpm health --clean --dry-run
+
+# Clean without a confirmation prompt
+wpm health --clean --yes
+```
+
+Cleanup:
+
+- is limited to eligible directories under the known scan roots,
+- excludes symlinks,
+- reports estimated reclaimable bytes,
+- asks for confirmation unless `--yes` is used,
+- and can be previewed with `--dry-run`.
+
+This scan uses directory-name patterns rather than package-manager ownership metadata. It is a duplicate-cache inspector, not a general-purpose disk cleaner. Always review the `[keep]` and `[prune]` paths before cleanup.
+
+## Updating and uninstalling WraithPM
+
+### Check updates
+
+```bash
+wpm check-update
+```
+
+This queries GitHub Releases for the configured repository. Set a custom repository with `WRAITHPM_REPO`:
+
+```bash
+WRAITHPM_REPO=hchunhei81-cyber/wraithpm wpm check-update
+```
+
+### Preview and apply a self-update
+
+```bash
+wpm self-update --dry-run
+wpm self-update --yes
+```
+
+Self-update supports prebuilt targets for macOS and Linux on supported architectures. It downloads the release archive and `.sha256` checksum, verifies the archive, extracts `wpm`, and replaces the resolved executable.
+
+You can explicitly control the destination used for self-update:
+
+```bash
+WRAITHPM_BIN_PATH="$HOME/.local/bin/wpm" wpm self-update --dry-run
+```
+
+### Self-uninstall
+
+```bash
+wpm rm --self --dry-run
+wpm rm --self --yes
+```
+
+WraithPM refuses to remove binaries in protected system prefixes such as `/bin`, `/usr/bin`, `/sbin`, `/usr/sbin`, `/System`, and `/Library/Apple`.
+
+## Machine-readable output
+
+At present, provider listing is the supported JSON output surface:
+
+```bash
+wpm providers --json
+```
+
+Example shape:
+
+```json
+[
+  {
+    "id": "brew",
+    "available": true
+  },
+  {
+    "id": "cargo-binstall",
+    "available": false
+  }
+]
+```
 
 ## Development
 
-Build, test, and lint the workspace with:
+Build, test, and lint the workspace:
+
+```bash
+cargo build --workspace
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+Release build:
 
 ```bash
 cargo build --release --workspace
-cargo test --workspace
-cargo clippy --workspace --all-targets
 ```
 
-The workspace is organized into these crates:
+### Workspace structure
 
 | Crate | Responsibility |
 | --- | --- |
-| `wraithpm-core` | Shared provider, candidate, plan, and error types. |
-| `wraithpm-providers` | Built-in package-manager provider implementations. |
-| `wraithpm-router` | Install-plan ranking and selection. |
-| `wraithpm-scan` | Cache-directory scanning, duplicate grouping, and size calculation. |
-| `wraithpm-cli` | The `wpm` command-line application. |
+| `wraithpm-core` | Shared provider, candidate, plan, and error types |
+| `wraithpm-providers` | Built-in package-manager provider implementations |
+| `wraithpm-router` | Deterministic install-plan ranking and selection |
+| `wraithpm-scan` | Cache-root scanning, duplicate grouping, and size calculation |
+| `wraithpm-cli` | The `wpm` command-line application |
+
+## Safety notes
+
+- Use `--dry-run` before install, update, remove, cleanup, or self-update actions.
+- Review candidate and `[prune]` paths before approving actions.
+- Provider and package names are passed to local commands; restrict provider selection when ownership matters.
+- Cache cleanup does not infer package ownership from manager databases.
+- Self-update verifies a downloaded SHA-256 checksum but still requires network access and permission to replace the binary.
+- `WRAITHPM_REPO` must use `owner/repo` format.
 
 ## License
 
