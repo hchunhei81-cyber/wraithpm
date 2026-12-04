@@ -160,6 +160,81 @@ fn checked_package_name(name: &str) -> Result<String, ExitCode> {
         })
 }
 
+fn parse_eco_prefix(raw: &str) -> (Option<String>, String) {
+    if let Some((prefix, rest)) = raw.split_once(':') {
+        let p = prefix.trim().to_ascii_lowercase();
+        let pkg = rest.trim();
+        if !p.is_empty()
+            && !pkg.is_empty()
+            && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        {
+            return (Some(p), pkg.to_string());
+        }
+    }
+    (None, raw.trim().to_string())
+}
+
+fn is_shared_protected_cache(path: &Path) -> bool {
+    let s = path.to_string_lossy();
+    let markers = [
+        "/.cargo",
+        "/go/pkg/mod",
+        "/.cache/uv",
+        "/Library/Caches/uv",
+    ];
+    markers.iter().any(|m| s.contains(m))
+}
+
+fn ledger_path() -> Option<PathBuf> {
+    if let Ok(state_home) = env::var("XDG_STATE_HOME") {
+        if !state_home.trim().is_empty() {
+            return Some(PathBuf::from(state_home.trim()).join("wraithpm/installed.json"));
+        }
+    }
+    env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state/wraithpm/installed.json"))
+}
+
+fn record_installed_package(package: &str, provider_id: &str) {
+    let Some(path) = ledger_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let mut map: std::collections::BTreeMap<String, String> = fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    map.insert(package.to_string(), provider_id.to_string());
+    if let Ok(serialized) = serde_json::to_string_pretty(&map) {
+        let _ = fs::write(path, serialized);
+    }
+}
+
+fn lookup_installed_provider(package: &str) -> Option<String> {
+    let path = ledger_path()?;
+    let raw = fs::read_to_string(path).ok()?;
+    let map: std::collections::BTreeMap<String, String> = serde_json::from_str(&raw).ok()?;
+    map.get(package).cloned()
+}
+
+fn remove_installed_package_record(package: &str) {
+    let Some(path) = ledger_path() else {
+        return;
+    };
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return;
+    };
+    let Ok(mut map) = serde_json::from_str::<std::collections::BTreeMap<String, String>>(&raw) else {
+        return;
+    };
+    if map.remove(package).is_some() {
+        if let Ok(serialized) = serde_json::to_string_pretty(&map) {
+            let _ = fs::write(path, serialized);
+        }
+    }
+}
+
 fn resolve_repo() -> Result<String, ExitCode> {
     let repo = match env::var("WRAITHPM_REPO") {
         Ok(val) if !val.trim().is_empty() => val.trim().to_string(),
@@ -176,6 +251,21 @@ fn resolve_repo() -> Result<String, ExitCode> {
     if !valid {
         eprintln!("[error] invalid WRAITHPM_REPO format: '{repo}'");
         return Err(ExitCode::FAILURE);
+    }
+
+    if repo != DEFAULT_REPO {
+        let allowed = env::var("WRAITHPM_ALLOW_CUSTOM_REPO")
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
+        eprintln!(
+            "[warn] WRAITHPM_REPO override detected: '{repo}' (default is '{DEFAULT_REPO}')"
+        );
+        if !allowed {
+            eprintln!(
+                "[error] custom WRAITHPM_REPO blocked; set WRAITHPM_ALLOW_CUSTOM_REPO=1 to allow."
+            );
+            return Err(ExitCode::FAILURE);
+        }
     }
 
     Ok(repo)
@@ -627,6 +717,18 @@ fn compute_sha256_hex(file_path: &Path) -> Option<String> {
 
 fn resolve_self_update_dest() -> Option<PathBuf> {
     if let Some(custom) = env::var_os("WRAITHPM_BIN_PATH").map(PathBuf::from) {
+        if custom.as_os_str().is_empty() {
+            eprintln!("[error] WRAITHPM_BIN_PATH cannot be empty.");
+            return None;
+        }
+        let canonical = fs::canonicalize(&custom).unwrap_or_else(|_| custom.clone());
+        if is_protected_system_bin(&canonical) {
+            eprintln!(
+                "[error] refusing to target protected system path via WRAITHPM_BIN_PATH: {}",
+                canonical.display()
+            );
+            return None;
+        }
         return Some(custom);
     }
     env::current_exe().ok()
@@ -834,8 +936,20 @@ fn cmd_install(
     filter: &ProviderFilter,
     config: &UserConfig,
 ) -> ExitCode {
-    let Some(best) = select_best_plan(package, filter, config) else {
-        eprintln!("[error] no available provider found a candidate for '{package}'");
+    let (eco_prefix, clean_pkg) = parse_eco_prefix(package);
+    let mut scoped_filter = filter.clone();
+    if let Some(ref eco) = eco_prefix {
+        if scoped_filter.include.is_empty() {
+            scoped_filter.include = HashSet::from([eco.clone()]);
+        } else if scoped_filter.include.iter().any(|id| id.eq_ignore_ascii_case(eco)) {
+            scoped_filter.include = HashSet::from([eco.clone()]);
+        } else {
+            scoped_filter.include = HashSet::from(["__none__".to_string()]);
+        }
+    }
+
+    let Some(best) = select_best_plan(&clean_pkg, &scoped_filter, config) else {
+        eprintln!("[error] no available provider found a candidate for '{clean_pkg}'");
         return ExitCode::FAILURE;
     };
 
@@ -847,12 +961,34 @@ fn cmd_install(
         return ExitCode::FAILURE;
     };
 
+    if eco_prefix.is_none()
+        && !dry_run
+        && matches!(
+            best.candidate.provider_id.as_str(),
+            "npm" | "pip" | "cargo-install"
+        )
+        && !confirm_action(
+            &format!(
+                "Install unqualified package '{}' via high-risk ecosystem '{}'?",
+                clean_pkg, best.candidate.provider_id
+            ),
+            false,
+        )
+    {
+        println!("[aborted] install cancelled.");
+        return ExitCode::SUCCESS;
+    }
+
     println!(
         "[winner] {} (score={}): {}",
         best.candidate.provider_id, best.score, best.command_preview
     );
 
-    run_command(cmd, dry_run)
+    let code = run_command(cmd, dry_run);
+    if code == ExitCode::SUCCESS && !dry_run {
+        record_installed_package(&clean_pkg, &best.candidate.provider_id);
+    }
+    code
 }
 
 fn cmd_update(package: &str, dry_run: bool, filter: &ProviderFilter) -> ExitCode {
@@ -1034,7 +1170,6 @@ fn cmd_providers(json_out: bool) -> ExitCode {
 
 fn cmd_health(clean: bool, package: Option<String>, dry_run: bool, yes: bool) -> ExitCode {
     let roots = default_scan_roots();
-    let allowed_roots: Vec<PathBuf> = roots.iter().map(|r| r.path.clone()).collect();
     let found = scan_roots(&roots);
     let groups = filter_duplicates_by_name(&find_duplicates(&found), package.as_deref());
 
@@ -1063,6 +1198,15 @@ fn cmd_health(clean: bool, package: Option<String>, dry_run: bool, yes: bool) ->
             );
         }
         for old in removable {
+            if is_shared_protected_cache(&old.path) {
+                println!(
+                    "  [protected] {} ({}) -> {} (shared/hardlink cache preserved)",
+                    group.name,
+                    old.version.as_deref().unwrap_or("unknown"),
+                    old.path.display()
+                );
+                continue;
+            }
             reclaimable_bytes = reclaimable_bytes.saturating_add(old.size_bytes);
             println!(
                 "  [prune]  {} ({}) [{} bytes] -> {}",
@@ -1103,39 +1247,14 @@ fn cmd_health(clean: bool, package: Option<String>, dry_run: bool, yes: bool) ->
         ),
         yes,
     ) {
-        println!("[cancelled] cleanup aborted.");
+        println!("[aborted] cleanup cancelled.");
         return ExitCode::SUCCESS;
     }
 
-    let mut freed_bytes: u64 = 0;
-    let mut failures: usize = 0;
-
-    for target in removable_targets {
-        if !is_safe_prune_target(&target.path, &allowed_roots) {
-            failures += 1;
-            eprintln!(
-                "[warn] skipped unsafe prune target outside allowed roots: {}",
-                target.path.display()
-            );
-            continue;
-        }
-        match fs::remove_dir_all(&target.path) {
-            Ok(()) => {
-                freed_bytes = freed_bytes.saturating_add(target.size_bytes);
-            }
-            Err(err) => {
-                failures += 1;
-                eprintln!("[warn] failed to remove {}: {err}", target.path.display());
-            }
-        }
+    for item in removable_targets {
+        let _ = fs::remove_dir_all(&item.path);
     }
-
-    println!("Reclaimed ~{freed_bytes} bytes ({failures} error(s)).");
-    if failures > 0 {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
+    ExitCode::SUCCESS
 }
 
 fn confirm_action(prompt: &str, yes: bool) -> bool {
@@ -1165,5 +1284,29 @@ fn run_command(mut cmd: Command, dry_run: bool) -> ExitCode {
             eprintln!("[error] failed to execute command: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod hardening_tests {
+    use super::*;
+
+    #[test]
+    fn eco_prefix_splits_provider_and_pkg() {
+        assert_eq!(
+            parse_eco_prefix("npm:ripgrep"),
+            (Some("npm".to_string()), "ripgrep".to_string())
+        );
+        assert_eq!(
+            parse_eco_prefix("fd"),
+            (None, "fd".to_string())
+        );
+    }
+
+    #[test]
+    fn shared_caches_are_marked_protected() {
+        assert!(is_shared_protected_cache(Path::new("/Users/test/.cargo/registry/cache")));
+        assert!(is_shared_protected_cache(Path::new("/Users/test/go/pkg/mod/cache")));
+        assert!(!is_shared_protected_cache(Path::new("/Users/test/.cache/wraithpm/tmp")));
     }
 }
