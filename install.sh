@@ -16,7 +16,13 @@ esac
 
 case "$(uname -m)" in
   arm64|aarch64) arch="aarch64" ;;
-  x86_64)        arch="x86_64" ;;
+  x86_64)
+    if [ "$os" = "apple-darwin" ]; then
+      echo "[error] x86_64 macOS release archive is not published; use Apple Silicon (arm64) or build from source" >&2
+      exit 1
+    fi
+    arch="x86_64"
+    ;;
   *)
     echo "[error] unsupported architecture: $(uname -m)" >&2
     exit 1
@@ -37,7 +43,7 @@ curl --proto '=https' --tlsv1.2 -fsSL --max-time 30 -o "${tmpdir}/${archive_name
 curl --proto '=https' --tlsv1.2 -fsSL --max-time 15 -o "${tmpdir}/${sha_name}" "${base_url}/${sha_name}"
 
 expected_sha="$(awk '{print tolower($1)}' "${tmpdir}/${sha_name}")"
-if [ -z "$expected_sha" ]; then
+if ! printf '%s' "$expected_sha" | grep -Eq '^[0-9a-f]{64}$'; then
   echo "[error] invalid checksum file" >&2
   exit 1
 fi
