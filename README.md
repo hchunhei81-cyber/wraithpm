@@ -21,7 +21,7 @@ WraithPM is a routing layer, not a package manager database. It does not maintai
 The install script downloads a release archive when one is available for your platform. If the archive is unavailable, it falls back to building from source and therefore requires `cargo` and `git`.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.4/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.7/install.sh | bash
 ```
 
 The script currently recognizes macOS on Apple Silicon and Intel, and Linux on x86_64 and aarch64/arm64. The default destination is `/usr/local/bin`.
@@ -31,15 +31,15 @@ You can override the install settings with environment variables:
 | Variable | Default | Description |
 | --- | --- | --- |
 | `WRAITHPM_INSTALL_DIR` | `/usr/local/bin` | Directory where the `wpm` executable is installed. |
-| `WRAITHPM_VERSION` | `v1.0.4` | Release tag to install. |
+| `WRAITHPM_VERSION` | `v1.0.7` | Release tag to install. |
 | `WRAITHPM_REPO` | `hchunhei81-cyber/wraithpm` | GitHub repository in `owner/repo` form. |
 
 For example, to install a different release into a user-owned directory:
 
 ```bash
-export WRAITHPM_VERSION=v1.0.4
+export WRAITHPM_VERSION=v1.0.7
 export WRAITHPM_INSTALL_DIR="$HOME/.local/bin"
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.4/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.7/install.sh | bash
 ```
 
 If you prefer to inspect the script before running it, download it first and review its contents.
