@@ -189,7 +189,13 @@ wpm self-update --help
 
 ### 更新与卸载行为
 
-WraithPM 不维护软件包归属数据库。执行 `update` 或 `rm` 时，它会按内置 Provider 顺序选择第一个可用且支持该操作的 Provider。
+WraithPM 不维护软件包归属数据库，也不会检查软件包最初由哪个管理器安装。执行 `update` 或 `rm` 时，它会先应用 `--provider`、`--exclude` 和配置中的筛选条件，再按内置顺序遍历 Provider；不可用的 Provider 会被跳过。第一个可用且能为该操作构造命令的 Provider 会胜出。这里的“支持”表示能生成命令，并不代表 WraithPM 已确认软件包确实安装在该管理器中。
+
+对于 `update`，WraithPM 会把生成的命令交给统一的命令执行器。使用 `--dry-run` 时只打印命令，不会执行。如果没有可用 Provider 能生成更新命令，WraithPM 会报错并以失败状态退出。选定 Provider 的命令执行失败后，不会再尝试其他 Provider。
+
+对于 `rm`，WraithPM 会先打印卸载命令方案；除非指定 `--yes`，否则执行前会要求确认。使用 `--dry-run` 时会打印方案，并跳过确认和实际执行。如果没有可用 Provider 能生成卸载命令，WraithPM 会报错并以失败状态退出。与 `update` 一样，它不会对 Provider 评分，也不会在选定 Provider 后回退尝试其他 Provider。
+
+这与 `install` 不同：安装会收集并评分各 Provider 的候选方案，再根据排名最高的候选方案构造安装命令；更新和卸载则直接使用第一个能构造相应命令的可用 Provider，不会重新进行安装评分。
 
 如果归属管理器很重要，可使用 `--provider` 缩小范围：
 

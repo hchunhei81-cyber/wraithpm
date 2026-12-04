@@ -189,7 +189,13 @@ The score is only a routing hint. It is not a guarantee of speed, quality, compa
 
 ### Update and removal behavior
 
-WraithPM does not maintain an ownership database. For `update` and `rm`, it selects the first available provider in built-in provider order that supports the operation.
+WraithPM does not maintain an ownership database or check which manager installed a package. For `update` and `rm`, it walks the provider list in built-in order after applying `--provider`, `--exclude`, and configuration filters. Unavailable providers are skipped. The first available provider that can build a command for the requested operation wins; this is command support, not confirmation that the package is installed.
+
+For `update`, WraithPM passes that command to its shared command runner. With `--dry-run`, the command is printed but not executed. If no available provider can build an update command, WraithPM reports an error and exits with failure. It does not try another provider if the selected command fails.
+
+For `rm`, WraithPM prints the planned uninstall command and, unless `--yes` is set, asks for confirmation before executing it. With `--dry-run`, it prints the plan and skips both confirmation and execution. If no available provider can build an uninstall command, it reports an error and exits with failure. Like `update`, it does not rank providers or fall back after selecting one.
+
+This differs from `install`: installation gathers and scores candidates from providers, then uses the highest-ranked candidate to build the install command. Update and removal instead use the first available provider that can construct the relevant command; they do not run installation scoring.
 
 Use `--provider` to narrow the provider set when update or removal behavior matters:
 
