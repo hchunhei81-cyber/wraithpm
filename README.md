@@ -52,7 +52,7 @@ It is a routing tool, not a package-manager database. It does not maintain a rec
 The installer downloads a SHA-256-verified release archive. The default repository is `hchunhei81-cyber/wraithpm`, and the default install directory is `$HOME/.local/bin`.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.7/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.8/install.sh | bash
 ```
 
 Installer settings:
@@ -60,15 +60,15 @@ Installer settings:
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
 | `WRAITHPM_INSTALL_DIR` | `$HOME/.local/bin` | Destination directory for the `wpm` executable |
-| `WRAITHPM_VERSION` | `v1.0.7` | Release tag to download |
+| `WRAITHPM_VERSION` | `v1.0.8` | Release tag to download |
 | `WRAITHPM_REPO` | `hchunhei81-cyber/wraithpm` | GitHub repository in `owner/repo` format |
 
 Install a different release into a user-owned directory:
 
 ```bash
-export WRAITHPM_VERSION=v1.0.7
+export WRAITHPM_VERSION=v1.0.8
 export WRAITHPM_INSTALL_DIR="$HOME/.local/bin"
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.7/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.8/install.sh | bash
 ```
 
 The install script currently supports:

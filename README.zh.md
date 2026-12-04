@@ -52,7 +52,7 @@ WraithPM 是路由工具，不是包管理器数据库；它不会记录软件�
 安装脚本会下载经过 SHA-256 校验的 Release 压缩包。默认仓库是 `hchunhei81-cyber/wraithpm`，默认安装目录是 `$HOME/.local/bin`。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.7/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.8/install.sh | bash
 ```
 
 安装脚本环境变量：
@@ -60,15 +60,15 @@ curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.7/in
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
 | `WRAITHPM_INSTALL_DIR` | `$HOME/.local/bin` | `wpm` 可执行文件的目标目录 |
-| `WRAITHPM_VERSION` | `v1.0.7` | 要下载的 Release 标签 |
+| `WRAITHPM_VERSION` | `v1.0.8` | 要下载的 Release 标签 |
 | `WRAITHPM_REPO` | `hchunhei81-cyber/wraithpm` | `owner/repo` 格式的 GitHub 仓库 |
 
 将指定版本安装到用户目录：
 
 ```bash
-export WRAITHPM_VERSION=v1.0.7
+export WRAITHPM_VERSION=v1.0.8
 export WRAITHPM_INSTALL_DIR="$HOME/.local/bin"
-curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.7/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.8/install.sh | bash
 ```
 
 安装脚本目前支持：
