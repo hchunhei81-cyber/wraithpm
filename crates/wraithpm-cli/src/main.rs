@@ -379,6 +379,16 @@ fn has_command(bin: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn resolve_conda_bin() -> &'static str {
+    if has_command("micromamba") {
+        "micromamba"
+    } else if has_command("mamba") {
+        "mamba"
+    } else {
+        "conda"
+    }
+}
+
 fn build_install_command(provider_id: &str, package: &str) -> Option<Command> {
     let cmd = match provider_id {
         "cargo-binstall" => {
@@ -445,6 +455,47 @@ fn build_install_command(provider_id: &str, package: &str) -> Option<Command> {
         }
         "cargo-install" => {
             let mut c = Command::new("cargo");
+            c.args(["install", package]);
+            c
+        }
+        "winget" => {
+            let mut c = Command::new("winget");
+            c.args(["install", "--id", package, "--exact"]);
+            c
+        }
+        "nix" => {
+            let install_ref = if package.contains('#') || package.contains('/') {
+                package.to_string()
+            } else {
+                format!("nixpkgs#{package}")
+            };
+            let mut c = Command::new("nix");
+            c.args(["profile", "install", &install_ref]);
+            c
+        }
+        "conda" => {
+            let bin = resolve_conda_bin();
+            let mut c = Command::new(bin);
+            c.args(["install", "-c", "conda-forge", package, "-y"]);
+            c
+        }
+        "flatpak" => {
+            let mut c = Command::new("flatpak");
+            c.args(["install", "-y", package]);
+            c
+        }
+        "snap" => {
+            let mut c = Command::new("sudo");
+            c.args(["snap", "install", package]);
+            c
+        }
+        "gem" => {
+            let mut c = Command::new("gem");
+            c.args(["install", package]);
+            c
+        }
+        "luarocks" => {
+            let mut c = Command::new("luarocks");
             c.args(["install", package]);
             c
         }
