@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO="${WRAITHPM_REPO:-hchunhei81-cyber/wraithpm}"
-VERSION="${WRAITHPM_VERSION:-v1.0.4}"
+VERSION="${WRAITHPM_VERSION:-v1.0.5}"
 INSTALL_DIR="${WRAITHPM_INSTALL_DIR:-$HOME/.local/bin}"
 
 case "$(uname -s)" in
