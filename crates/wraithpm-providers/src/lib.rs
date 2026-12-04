@@ -84,6 +84,13 @@ pub fn default_providers() -> Vec<Box<dyn Provider>> {
         Box::new(BunProvider),
         Box::new(GhExtensionProvider),
         Box::new(CargoInstallProvider),
+        Box::new(WingetProvider),
+        Box::new(NixProvider),
+        Box::new(CondaProvider),
+        Box::new(FlatpakProvider),
+        Box::new(SnapProvider),
+        Box::new(GemProvider),
+        Box::new(LuaRocksProvider),
     ]
 }
 
@@ -913,6 +920,436 @@ pub fn probe_providers_concurrent(
     report
 }
 
+pub struct WingetProvider;
+
+impl Provider for WingetProvider {
+    fn id(&self) -> &'static str {
+        "winget"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_available(&AVAILABLE, || command_exists("winget"))
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let output = Command::new("winget")
+            .args([
+                "show",
+                "--id",
+                package,
+                "--exact",
+                "--accept-source-agreements",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            None,
+            ArtifactKind::PrebuiltBinary,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(860, candidate.dependency_count),
+            reason: "Windows package via winget".to_string(),
+            command_preview: format!("winget install --id {} --exact", candidate.name),
+        })
+    }
+}
+
+pub struct NixProvider;
+
+impl Provider for NixProvider {
+    fn id(&self) -> &'static str {
+        "nix"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_available(&AVAILABLE, || command_exists("nix"))
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let target = if package.contains('#') {
+            package.to_string()
+        } else {
+            format!("nixpkgs#{package}")
+        };
+
+        let output = Command::new("nix")
+            .args(["eval", "--raw", &format!("{target}.pname")])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        let version = Command::new("nix")
+            .args(["eval", "--raw", &format!("{target}.version")])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            version,
+            ArtifactKind::PrebuiltBinary,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        let install_ref = if candidate.name.contains('#') {
+            candidate.name.clone()
+        } else {
+            format!("nixpkgs#{}", candidate.name)
+        };
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(840, candidate.dependency_count),
+            reason: "Reproducible package via Nix".to_string(),
+            command_preview: format!("nix profile install {install_ref}"),
+        })
+    }
+}
+
+pub struct CondaProvider;
+
+impl CondaProvider {
+    fn conda_bin(&self) -> Option<&'static str> {
+        static BIN: OnceLock<Option<&'static str>> = OnceLock::new();
+        *BIN.get_or_init(|| {
+            if command_exists("micromamba") {
+                Some("micromamba")
+            } else if command_exists("mamba") {
+                Some("mamba")
+            } else if command_exists("conda") {
+                Some("conda")
+            } else {
+                None
+            }
+        })
+    }
+}
+
+impl Provider for CondaProvider {
+    fn id(&self) -> &'static str {
+        "conda"
+    }
+
+    fn is_available(&self) -> bool {
+        self.conda_bin().is_some()
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        let Some(bin) = self.conda_bin() else {
+            return Ok(None);
+        };
+        if package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let output = Command::new(bin)
+            .args([
+                "search",
+                "--override-channels",
+                "-c",
+                "conda-forge",
+                package,
+                "--json",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        let parsed: serde_json::Value =
+            serde_json::from_slice(&output.stdout).unwrap_or(serde_json::Value::Null);
+        let found = parsed
+            .as_object()
+            .is_some_and(|obj| obj.keys().any(|k| k == package));
+        if !found {
+            return Ok(None);
+        }
+
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            None,
+            ArtifactKind::PrebuiltBinary,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        let bin = self.conda_bin().unwrap_or("conda");
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(760, candidate.dependency_count),
+            reason: format!("Environment package via {bin}"),
+            command_preview: format!("{bin} install -c conda-forge {} -y", candidate.name),
+        })
+    }
+}
+
+pub struct FlatpakProvider;
+
+impl Provider for FlatpakProvider {
+    fn id(&self) -> &'static str {
+        "flatpak"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_available(&AVAILABLE, || {
+            cfg!(target_os = "linux") && command_exists("flatpak")
+        })
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let output = Command::new("flatpak")
+            .args(["search", "--columns=application", package])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        let needle = package.to_ascii_lowercase();
+        let found = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .any(|app_id| app_id.to_ascii_lowercase().contains(&needle));
+        if !found {
+            return Ok(None);
+        }
+
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            None,
+            ArtifactKind::PrebuiltBinary,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(720, candidate.dependency_count),
+            reason: "Sandboxed Linux application via Flatpak".to_string(),
+            command_preview: format!("flatpak install -y {}", candidate.name),
+        })
+    }
+}
+
+pub struct SnapProvider;
+
+impl Provider for SnapProvider {
+    fn id(&self) -> &'static str {
+        "snap"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_available(&AVAILABLE, || {
+            cfg!(target_os = "linux") && command_exists("snap")
+        })
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let output = Command::new("snap")
+            .args(["find", package])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        let found = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .skip(1)
+            .filter_map(|line| line.split_whitespace().next())
+            .any(|name| name == package);
+        if !found {
+            return Ok(None);
+        }
+
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            None,
+            ArtifactKind::PrebuiltBinary,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(700, candidate.dependency_count),
+            reason: "Containerized Linux package via Snap".to_string(),
+            command_preview: format!("sudo snap install {}", candidate.name),
+        })
+    }
+}
+
+pub struct GemProvider;
+
+impl Provider for GemProvider {
+    fn id(&self) -> &'static str {
+        "gem"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_available(&AVAILABLE, || command_exists("gem"))
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let output = Command::new("gem")
+            .args(["search", "--remote", &format!("^{package}$")])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        let found = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| line.starts_with(package));
+        if !found {
+            return Ok(None);
+        }
+
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            None,
+            ArtifactKind::ScriptInstall,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(520, candidate.dependency_count),
+            reason: "Ruby gem package via RubyGems".to_string(),
+            command_preview: format!("gem install {}", candidate.name),
+        })
+    }
+}
+
+pub struct LuaRocksProvider;
+
+impl Provider for LuaRocksProvider {
+    fn id(&self) -> &'static str {
+        "luarocks"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_available(&AVAILABLE, || command_exists("luarocks"))
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let output = Command::new("luarocks")
+            .args(["search", "--porcelain", package])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+
+        if !output.status.success() {
+            return Ok(None);
+        }
+
+        let found = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .any(|name| name == package);
+        if !found {
+            return Ok(None);
+        }
+
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            None,
+            ArtifactKind::SourceBuild,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(480, candidate.dependency_count),
+            reason: "Lua module via LuaRocks".to_string(),
+            command_preview: format!("luarocks install {}", candidate.name),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1000,5 +1437,29 @@ mod tests {
             probe_providers_concurrent(&providers, "demo", std::time::Duration::from_millis(25));
         assert!(report.candidates.is_empty());
         assert_eq!(report.failures.len(), 2);
+    }
+    #[test]
+    fn registers_new_ecosystem_providers_and_plans() {
+        let providers = default_providers();
+        let ids: Vec<&str> = providers.iter().map(|p| p.id()).collect();
+        for expected in [
+            "winget", "nix", "conda", "flatpak", "snap", "gem", "luarocks",
+        ] {
+            assert!(ids.contains(&expected), "missing provider {expected}");
+        }
+
+        let nix_cand = candidate_for(
+            "nix",
+            "ripgrep",
+            Some("14.1.0".to_string()),
+            ArtifactKind::PrebuiltBinary,
+            0,
+        );
+        let nix_plan = NixProvider.plan(&nix_cand).expect("nix plan");
+        assert!(nix_plan.command_preview.contains("nixpkgs#ripgrep"));
+
+        let gem_cand = candidate_for("gem", "rake", None, ArtifactKind::ScriptInstall, 0);
+        let gem_plan = GemProvider.plan(&gem_cand).expect("gem plan");
+        assert_eq!(gem_plan.command_preview, "gem install rake");
     }
 }
