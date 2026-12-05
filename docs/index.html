@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="google-site-verification" content="Z_HvZI9nos04XNdTAKVcUwVCvrwVpLVTQWAaaxPYfOM" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="WraithPM routes supported global developer-tool installs across package ecosystems, previews plans, and scans selected directories for duplicates." />
   <title>WraithPM (wpm) — Stop guessing which package manager installed what</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11,6 +12,7 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
   <header class="site-header" id="site-header">
     <div class="nav-inner">
       <a class="brand-link" href="#top" id="brand-link">
@@ -30,8 +32,8 @@
 
       <div class="nav-actions">
         <button type="button" class="lang-switch" id="lang-switch" aria-label="Switch language">中文</button>
-        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">Light</button>
-        <button type="button" class="mobile-trigger" id="mobile-trigger" aria-label="Toggle menu" aria-expanded="false">
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch color theme">Dark</button>
+        <button type="button" class="mobile-trigger" id="mobile-trigger" aria-label="Toggle menu" aria-controls="nav-menu" aria-expanded="false">
           <span></span>
           <span></span>
           <span></span>
@@ -40,9 +42,9 @@
     </div>
   </header>
 
-  <main id="landing-view">
+  <main id="main-content" tabindex="-1">
     <section class="hero-section" id="top">
-      <div>
+      <div class="hero-copy">
         <div class="ai-disclaimer" id="ai-disclaimer" role="note">AI-assisted project and documentation — review commands and generated output before use.</div>
         <div class="release-pill" id="hero-pill">v1.0.8 RELEASED // RUST WORKSPACE</div>
         <div class="hero-kicker" id="hero-kicker">MULTI-ECOSYSTEM PACKAGE ROUTER</div>
@@ -113,7 +115,7 @@
         </div>
 
         <div class="feature-bar">
-          <input type="search" class="feature-search" id="feature-search" placeholder="Search capabilities (e.g. brew, dry-run, health)..." />
+          <input type="search" class="feature-search" id="feature-search" aria-label="Search capabilities" placeholder="Search capabilities (e.g. brew, dry-run, health)..." />
           <span class="feature-count" id="feature-count">6 / 6</span>
         </div>
 
