@@ -1,7 +1,65 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use wraithpm_core::{ArtifactKind, Error, InstallPlan, PackageCandidate, Provider, Result};
+
+/// Splits `pkg@version` into `(name, Some(version))`, handling scoped npm names like `@scope/pkg@1.2.3`.
+pub fn split_package_version(raw: &str) -> (&str, Option<&str>) {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix('@') {
+        if let Some(slash_idx) = rest.find('/') {
+            let after_slash = &rest[slash_idx + 1..];
+            if let Some(at_rel) = after_slash.rfind('@') {
+                let split_at = 1 + slash_idx + 1 + at_rel;
+                let name = &trimmed[..split_at];
+                let ver = &trimmed[split_at + 1..];
+                if !name.is_empty() && !ver.is_empty() {
+                    return (name, Some(ver));
+                }
+            }
+        }
+        return (trimmed, None);
+    }
+    if let Some((name, ver)) = trimmed.rsplit_once('@') {
+        if !name.is_empty() && !ver.is_empty() {
+            return (name, Some(ver));
+        }
+    }
+    (trimmed, None)
+}
+
+/// Resolves common cross-ecosystem package aliases, checking user-configured aliases first.
+pub fn resolve_package_alias<'a>(
+    provider_id: &str,
+    package: &'a str,
+    user_aliases: &'a HashMap<String, HashMap<String, String>>,
+) -> &'a str {
+    if let Some(custom) = user_aliases
+        .get(package)
+        .and_then(|by_provider| by_provider.get(provider_id))
+    {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return trimmed;
+        }
+    }
+
+    match (package, provider_id) {
+        (
+            "rg",
+            "brew" | "cargo-binstall" | "cargo-install" | "apt" | "dnf" | "pacman" | "nix"
+            | "winget" | "scoop" | "choco" | "mise",
+        ) => "ripgrep",
+        ("fd", "cargo-binstall" | "cargo-install" | "apt") => "fd-find",
+        ("delta", "brew" | "cargo-binstall" | "cargo-install") => "git-delta",
+        ("nvim", "brew" | "apt" | "dnf" | "pacman" | "nix" | "scoop" | "choco" | "mise") => {
+            "neovim"
+        }
+        ("python", "apt" | "dnf") => "python3",
+        _ => package,
+    }
+}
 
 fn command_exists(bin: &str) -> bool {
     Command::new(bin)
@@ -91,6 +149,12 @@ pub fn default_providers() -> Vec<Box<dyn Provider>> {
         Box::new(SnapProvider),
         Box::new(GemProvider),
         Box::new(LuaRocksProvider),
+        Box::new(AptProvider),
+        Box::new(DnfProvider),
+        Box::new(PacmanProvider),
+        Box::new(ScoopProvider),
+        Box::new(ChocoProvider),
+        Box::new(MiseProvider),
     ]
 }
 
@@ -150,6 +214,18 @@ impl Provider for CargoBinstallProvider {
                 candidate.name
             ),
         })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("cargo");
+        c.args([
+            "binstall",
+            "--no-confirm",
+            "--disable-strategies",
+            "compile",
+            package,
+        ]);
+        Some(c)
     }
 
     fn update_command(&self, package: &str) -> Option<Command> {
@@ -259,6 +335,12 @@ impl Provider for BrewProvider {
         })
     }
 
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("brew");
+        c.args(["install", package]);
+        Some(c)
+    }
+
     fn update_command(&self, package: &str) -> Option<Command> {
         let mut cmd = Command::new("brew");
         cmd.args(["upgrade", package]);
@@ -338,6 +420,13 @@ impl Provider for GoProvider {
         })
     }
 
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let target = go_install_target(package);
+        let mut c = Command::new("go");
+        c.args(["install", &target]);
+        Some(c)
+    }
+
     fn update_command(&self, package: &str) -> Option<Command> {
         let target = go_install_target(package);
         let mut cmd = Command::new("go");
@@ -391,6 +480,16 @@ impl Provider for UvProvider {
             reason: "Managed Python CLI installation via uv tool".to_string(),
             command_preview: format!("uv tool install {}", candidate.name),
         })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let spec = match split_package_version(package) {
+            (name, Some(ver)) => format!("{name}=={ver}"),
+            (name, None) => name.to_string(),
+        };
+        let mut c = Command::new("uv");
+        c.args(["tool", "install", &spec]);
+        Some(c)
     }
 
     fn update_command(&self, package: &str) -> Option<Command> {
@@ -451,6 +550,12 @@ impl Provider for NpmProvider {
             reason: "Global npm CLI package installation".to_string(),
             command_preview: format!("npm install -g {}", candidate.name),
         })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("npm");
+        c.args(["install", "-g", package]);
+        Some(c)
     }
 
     fn update_command(&self, package: &str) -> Option<Command> {
@@ -523,6 +628,16 @@ impl Provider for PipProvider {
         })
     }
 
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let spec = match split_package_version(package) {
+            (name, Some(ver)) => format!("{name}=={ver}"),
+            (name, None) => name.to_string(),
+        };
+        let mut c = Command::new(pip_bin());
+        c.args(["install", "--user", &spec]);
+        Some(c)
+    }
+
     fn update_command(&self, package: &str) -> Option<Command> {
         let mut cmd = Command::new(pip_bin());
         cmd.args(["install", "--user", "--upgrade", package]);
@@ -582,6 +697,12 @@ impl Provider for PnpmProvider {
         })
     }
 
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("pnpm");
+        c.args(["add", "-g", package]);
+        Some(c)
+    }
+
     fn update_command(&self, package: &str) -> Option<Command> {
         let mut cmd = Command::new("pnpm");
         cmd.args(["update", "-g", package]);
@@ -619,6 +740,16 @@ impl Provider for PipxProvider {
             reason: "Isolated Python CLI installation via pipx".to_string(),
             command_preview: format!("pipx install {}", candidate.name),
         })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let spec = match split_package_version(package) {
+            (name, Some(ver)) => format!("{name}=={ver}"),
+            (name, None) => name.to_string(),
+        };
+        let mut c = Command::new("pipx");
+        c.args(["install", &spec]);
+        Some(c)
     }
 
     fn update_command(&self, package: &str) -> Option<Command> {
@@ -678,6 +809,12 @@ impl Provider for BunProvider {
             reason: "Global bun CLI package installation".to_string(),
             command_preview: format!("bun add -g {}", candidate.name),
         })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("bun");
+        c.args(["add", "-g", package]);
+        Some(c)
     }
 
     fn update_command(&self, package: &str) -> Option<Command> {
@@ -744,6 +881,12 @@ impl Provider for GhExtensionProvider {
             reason: "GitHub CLI extension installation via gh".to_string(),
             command_preview: format!("gh extension install {}", candidate.name),
         })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("gh");
+        c.args(["extension", "install", package]);
+        Some(c)
     }
 
     fn update_command(&self, package: &str) -> Option<Command> {
@@ -817,6 +960,19 @@ impl Provider for CargoInstallProvider {
         })
     }
 
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("cargo");
+        match split_package_version(package) {
+            (name, Some(ver)) => {
+                c.args(["install", name, "--version", ver]);
+            }
+            (name, None) => {
+                c.args(["install", name]);
+            }
+        }
+        Some(c)
+    }
+
     fn update_command(&self, package: &str) -> Option<Command> {
         let mut cmd = Command::new("cargo");
         cmd.args(["install", "--locked", package]);
@@ -832,7 +988,7 @@ impl Provider for CargoInstallProvider {
 
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderProbeFailure {
@@ -852,6 +1008,19 @@ pub fn probe_providers_concurrent(
     package: &str,
     timeout: Duration,
 ) -> ProbeReport {
+    probe_providers_concurrent_with_resolver(providers, package, timeout, |_, pkg| pkg.to_string())
+}
+
+/// Probes providers concurrently, resolving per-provider package aliases before probing.
+pub fn probe_providers_concurrent_with_resolver<F>(
+    providers: &[Box<dyn Provider>],
+    package: &str,
+    timeout: Duration,
+    resolver: F,
+) -> ProbeReport
+where
+    F: Fn(&str, &str) -> String + Send + Sync,
+{
     let mut report = ProbeReport::default();
     let pkg = package.trim();
     if pkg.is_empty() || providers.is_empty() {
@@ -868,13 +1037,15 @@ pub fn probe_providers_concurrent(
         return report;
     }
 
+    let deadline = Instant::now() + timeout;
     let (tx, rx) = mpsc::channel();
     thread::scope(|scope| {
         for provider in available {
             let tx = tx.clone();
             let pid = provider.id();
+            let resolved_pkg = resolver(pid, pkg);
             scope.spawn(move || {
-                let res = provider.probe(pkg);
+                let res = provider.probe(&resolved_pkg);
                 let _ = tx.send((pid, res));
             });
         }
@@ -887,7 +1058,8 @@ pub fn probe_providers_concurrent(
             .collect();
 
         while !pending.is_empty() {
-            match rx.recv_timeout(timeout) {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(remaining) {
                 Ok((pid, Ok(Some(cand)))) => {
                     pending.remove(pid);
                     report.candidates.push(cand);
@@ -929,7 +1101,9 @@ impl Provider for WingetProvider {
 
     fn is_available(&self) -> bool {
         static AVAILABLE: OnceLock<bool> = OnceLock::new();
-        cached_available(&AVAILABLE, || command_exists("winget"))
+        cached_available(&AVAILABLE, || {
+            cfg!(target_os = "windows") && command_exists("winget")
+        })
     }
 
     fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
@@ -970,6 +1144,24 @@ impl Provider for WingetProvider {
             reason: "Windows package via winget".to_string(),
             command_preview: format!("winget install --id {} --exact", candidate.name),
         })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("winget");
+        c.args(["install", "--id", package, "--exact"]);
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("winget");
+        c.args(["upgrade", "--id", package, "--exact"]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("winget");
+        c.args(["uninstall", "--id", package, "--exact"]);
+        Some(c)
     }
 }
 
@@ -1038,6 +1230,29 @@ impl Provider for NixProvider {
             reason: "Reproducible package via Nix".to_string(),
             command_preview: format!("nix profile install {install_ref}"),
         })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let install_ref = if package.contains('#') || package.contains('/') {
+            package.to_string()
+        } else {
+            format!("nixpkgs#{package}")
+        };
+        let mut c = Command::new("nix");
+        c.args(["profile", "install", &install_ref]);
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("nix");
+        c.args(["profile", "upgrade", package]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("nix");
+        c.args(["profile", "remove", package]);
+        Some(c)
     }
 }
 
@@ -1122,6 +1337,27 @@ impl Provider for CondaProvider {
             command_preview: format!("{bin} install -c conda-forge {} -y", candidate.name),
         })
     }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let bin = self.conda_bin().unwrap_or("conda");
+        let mut c = Command::new(bin);
+        c.args(["install", "-c", "conda-forge", package, "-y"]);
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let bin = self.conda_bin().unwrap_or("conda");
+        let mut c = Command::new(bin);
+        c.args(["update", "-c", "conda-forge", package, "-y"]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let bin = self.conda_bin().unwrap_or("conda");
+        let mut c = Command::new(bin);
+        c.args(["remove", package, "-y"]);
+        Some(c)
+    }
 }
 
 pub struct FlatpakProvider;
@@ -1181,6 +1417,24 @@ impl Provider for FlatpakProvider {
             command_preview: format!("flatpak install -y {}", candidate.name),
         })
     }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("flatpak");
+        c.args(["install", "-y", package]);
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("flatpak");
+        c.args(["update", "-y", package]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("flatpak");
+        c.args(["uninstall", "-y", package]);
+        Some(c)
+    }
 }
 
 pub struct SnapProvider;
@@ -1239,6 +1493,24 @@ impl Provider for SnapProvider {
             command_preview: format!("sudo snap install {}", candidate.name),
         })
     }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("sudo");
+        c.args(["snap", "install", package]);
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("sudo");
+        c.args(["snap", "refresh", package]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("sudo");
+        c.args(["snap", "remove", package]);
+        Some(c)
+    }
 }
 
 pub struct GemProvider;
@@ -1292,6 +1564,31 @@ impl Provider for GemProvider {
             reason: "Ruby gem package via RubyGems".to_string(),
             command_preview: format!("gem install {}", candidate.name),
         })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("gem");
+        match split_package_version(package) {
+            (name, Some(ver)) => {
+                c.args(["install", name, "-v", ver]);
+            }
+            (name, None) => {
+                c.args(["install", name]);
+            }
+        }
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("gem");
+        c.args(["update", package]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("gem");
+        c.args(["uninstall", "-x", package]);
+        Some(c)
     }
 }
 
@@ -1347,6 +1644,422 @@ impl Provider for LuaRocksProvider {
             reason: "Lua module via LuaRocks".to_string(),
             command_preview: format!("luarocks install {}", candidate.name),
         })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("luarocks");
+        c.args(["install", package]);
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("luarocks");
+        c.args(["install", package]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("luarocks");
+        c.args(["remove", package]);
+        Some(c)
+    }
+}
+
+pub struct AptProvider;
+
+impl Provider for AptProvider {
+    fn id(&self) -> &'static str {
+        "apt"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_available(&AVAILABLE, || {
+            cfg!(target_os = "linux") && command_exists("apt-cache")
+        })
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+        let (name, _) = split_package_version(package);
+        let output = Command::new("apt-cache")
+            .args(["show", name])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+        if !output.status.success() {
+            return Ok(None);
+        }
+        let version = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .find_map(|l| l.strip_prefix("Version:").map(|v| v.trim().to_string()));
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            version,
+            ArtifactKind::PrebuiltBinary,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(740, candidate.dependency_count),
+            reason: "System package via APT".to_string(),
+            command_preview: format!("sudo apt-get install -y {}", candidate.name),
+        })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("sudo");
+        c.args(["apt-get", "install", "-y", package]);
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("sudo");
+        c.args(["apt-get", "install", "--only-upgrade", "-y", package]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("sudo");
+        c.args(["apt-get", "remove", "-y", package]);
+        Some(c)
+    }
+}
+
+pub struct DnfProvider;
+
+impl Provider for DnfProvider {
+    fn id(&self) -> &'static str {
+        "dnf"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_available(&AVAILABLE, || {
+            cfg!(target_os = "linux") && command_exists("dnf")
+        })
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+        let (name, _) = split_package_version(package);
+        let output = Command::new("dnf")
+            .args(["info", name])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+        if !output.status.success() {
+            return Ok(None);
+        }
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            None,
+            ArtifactKind::PrebuiltBinary,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(740, candidate.dependency_count),
+            reason: "System package via DNF".to_string(),
+            command_preview: format!("sudo dnf install -y {}", candidate.name),
+        })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("sudo");
+        c.args(["dnf", "install", "-y", package]);
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("sudo");
+        c.args(["dnf", "upgrade", "-y", package]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("sudo");
+        c.args(["dnf", "remove", "-y", package]);
+        Some(c)
+    }
+}
+
+pub struct PacmanProvider;
+
+impl Provider for PacmanProvider {
+    fn id(&self) -> &'static str {
+        "pacman"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_available(&AVAILABLE, || {
+            cfg!(target_os = "linux") && command_exists("pacman")
+        })
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+        let (name, _) = split_package_version(package);
+        let output = Command::new("pacman")
+            .args(["-Si", name])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+        if !output.status.success() {
+            return Ok(None);
+        }
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            None,
+            ArtifactKind::PrebuiltBinary,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(750, candidate.dependency_count),
+            reason: "System package via Pacman".to_string(),
+            command_preview: format!("sudo pacman -S --noconfirm {}", candidate.name),
+        })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("sudo");
+        c.args(["pacman", "-S", "--noconfirm", package]);
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("sudo");
+        c.args(["pacman", "-S", "--noconfirm", package]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("sudo");
+        c.args(["pacman", "-R", "--noconfirm", package]);
+        Some(c)
+    }
+}
+
+pub struct ScoopProvider;
+
+impl Provider for ScoopProvider {
+    fn id(&self) -> &'static str {
+        "scoop"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_available(&AVAILABLE, || {
+            cfg!(target_os = "windows") && command_exists("scoop")
+        })
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+        let (name, _) = split_package_version(package);
+        let output = Command::new("scoop")
+            .args(["info", name])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+        if !output.status.success() {
+            return Ok(None);
+        }
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            None,
+            ArtifactKind::PrebuiltBinary,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(880, candidate.dependency_count),
+            reason: "Windows package via Scoop".to_string(),
+            command_preview: format!("scoop install {}", candidate.name),
+        })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("scoop");
+        c.args(["install", package]);
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("scoop");
+        c.args(["update", package]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("scoop");
+        c.args(["uninstall", package]);
+        Some(c)
+    }
+}
+
+pub struct ChocoProvider;
+
+impl Provider for ChocoProvider {
+    fn id(&self) -> &'static str {
+        "choco"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_available(&AVAILABLE, || {
+            cfg!(target_os = "windows") && command_exists("choco")
+        })
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+        let (name, _) = split_package_version(package);
+        let output = Command::new("choco")
+            .args(["search", "--exact", "--limit-output", name])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+        if !output.status.success() {
+            return Ok(None);
+        }
+        let found = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|l| l.split('|').next())
+            .any(|n| n.eq_ignore_ascii_case(name));
+        if !found {
+            return Ok(None);
+        }
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            None,
+            ArtifactKind::PrebuiltBinary,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(850, candidate.dependency_count),
+            reason: "Windows package via Chocolatey".to_string(),
+            command_preview: format!("choco install {} -y", candidate.name),
+        })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("choco");
+        c.args(["install", package, "-y"]);
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("choco");
+        c.args(["upgrade", package, "-y"]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("choco");
+        c.args(["uninstall", package, "-y"]);
+        Some(c)
+    }
+}
+
+pub struct MiseProvider;
+
+impl Provider for MiseProvider {
+    fn id(&self) -> &'static str {
+        "mise"
+    }
+
+    fn is_available(&self) -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        cached_available(&AVAILABLE, || command_exists("mise"))
+    }
+
+    fn probe(&self, package: &str) -> Result<Option<PackageCandidate>> {
+        if !self.is_available() || package.trim().is_empty() {
+            return Ok(None);
+        }
+        let (name, _) = split_package_version(package);
+        let output = Command::new("mise")
+            .args(["registry", name])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| Error::CommandFailed(e.to_string()))?;
+        if !output.status.success() {
+            return Ok(None);
+        }
+        Ok(Some(candidate_for(
+            self.id(),
+            package,
+            None,
+            ArtifactKind::PrebuiltBinary,
+            0,
+        )))
+    }
+
+    fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan> {
+        Ok(InstallPlan {
+            candidate: candidate.clone(),
+            score: score_plan(890, candidate.dependency_count),
+            reason: "Polyglot tool via mise".to_string(),
+            command_preview: format!("mise use -g {}", candidate.name),
+        })
+    }
+
+    fn install_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("mise");
+        c.args(["use", "-g", package]);
+        Some(c)
+    }
+
+    fn update_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("mise");
+        c.args(["upgrade", package]);
+        Some(c)
+    }
+
+    fn uninstall_command(&self, package: &str) -> Option<Command> {
+        let mut c = Command::new("mise");
+        c.args(["uninstall", package]);
+        Some(c)
     }
 }
 
@@ -1461,5 +2174,61 @@ mod tests {
         let gem_cand = candidate_for("gem", "rake", None, ArtifactKind::ScriptInstall, 0);
         let gem_plan = GemProvider.plan(&gem_cand).expect("gem plan");
         assert_eq!(gem_plan.command_preview, "gem install rake");
+
+        for expected in ["apt", "dnf", "pacman", "scoop", "choco", "mise"] {
+            assert!(ids.contains(&expected), "missing provider {expected}");
+        }
+        assert_eq!(providers.len(), 24);
+    }
+
+    #[test]
+    fn all_providers_implement_install_update_and_uninstall_commands() {
+        for provider in default_providers() {
+            assert!(
+                provider.install_command("ripgrep").is_some(),
+                "{} missing install_command",
+                provider.id()
+            );
+            assert!(
+                provider.update_command("ripgrep").is_some(),
+                "{} missing update_command",
+                provider.id()
+            );
+            assert!(
+                provider.uninstall_command("ripgrep").is_some(),
+                "{} missing uninstall_command",
+                provider.id()
+            );
+        }
+    }
+
+    #[test]
+    fn splits_package_versions_including_scoped_npm() {
+        assert_eq!(split_package_version("ripgrep"), ("ripgrep", None));
+        assert_eq!(
+            split_package_version("ripgrep@14.1.0"),
+            ("ripgrep", Some("14.1.0"))
+        );
+        assert_eq!(split_package_version("@scope/pkg"), ("@scope/pkg", None));
+        assert_eq!(
+            split_package_version("@scope/pkg@2.0.0"),
+            ("@scope/pkg", Some("2.0.0"))
+        );
+    }
+
+    #[test]
+    fn resolves_builtin_and_user_package_aliases() {
+        let mut user = HashMap::new();
+        let mut custom = HashMap::new();
+        custom.insert("brew".to_string(), "my-custom-rg".to_string());
+        user.insert("rg".to_string(), custom);
+
+        assert_eq!(resolve_package_alias("brew", "rg", &user), "my-custom-rg");
+        assert_eq!(
+            resolve_package_alias("cargo-binstall", "rg", &user),
+            "ripgrep"
+        );
+        assert_eq!(resolve_package_alias("apt", "fd", &user), "fd-find");
+        assert_eq!(resolve_package_alias("brew", "bat", &user), "bat");
     }
 }

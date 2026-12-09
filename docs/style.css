@@ -968,6 +968,12 @@ pre,
   line-height: 1.8;
 }
 
+.quickstart-card .quickstart-windows-note {
+  margin-top: 12px;
+  padding-left: 10px;
+  border-left: 2px solid var(--accent);
+}
+
 .cmd-stack {
   display: grid;
   gap: 8px;
@@ -990,6 +996,14 @@ pre,
   color: var(--ink-soft);
   font-size: 9px;
   overflow-wrap: anywhere;
+}
+
+.cmd-row.is-multiline {
+  align-items: flex-start;
+}
+
+.cmd-row.is-multiline code {
+  white-space: pre-wrap;
 }
 
 .copy-action {

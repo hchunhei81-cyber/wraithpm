@@ -75,6 +75,11 @@ pub trait Provider: Send + Sync {
     /// Builds a scored installation plan for a previously probed candidate.
     fn plan(&self, candidate: &PackageCandidate) -> Result<InstallPlan>;
 
+    /// Returns a command to install `package` if supported by this provider.
+    fn install_command(&self, _package: &str) -> Option<Command> {
+        None
+    }
+
     /// Returns a command to update `package` if supported by this provider.
     fn update_command(&self, _package: &str) -> Option<Command> {
         None

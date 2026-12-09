@@ -29,6 +29,7 @@ pub struct FoundPackage {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DuplicateGroup {
+    pub ecosystem: String,
     pub name: String,
     pub instances: Vec<FoundPackage>,
 }
@@ -135,13 +136,18 @@ pub fn find_duplicates(pkgs: &[FoundPackage]) -> Vec<DuplicateGroup> {
     let mut groups: Vec<DuplicateGroup> = grouped
         .into_iter()
         .filter(|(_, instances)| instances.len() > 1)
-        .map(|((_, name), instances)| DuplicateGroup {
+        .map(|((ecosystem, name), instances)| DuplicateGroup {
+            ecosystem: ecosystem.to_string(),
             name: name.to_string(),
             instances,
         })
         .collect();
 
-    groups.sort_by(|a, b| a.name.cmp(&b.name));
+    groups.sort_by(|a, b| {
+        a.ecosystem
+            .cmp(&b.ecosystem)
+            .then_with(|| a.name.cmp(&b.name))
+    });
     groups
 }
 
@@ -170,6 +176,20 @@ pub fn filter_duplicates_by_name(
     groups
         .iter()
         .filter(|g| g.name.to_ascii_lowercase().contains(&needle))
+        .cloned()
+        .collect()
+}
+
+pub fn filter_duplicates_by_ecosystem(
+    groups: &[DuplicateGroup],
+    ecosystem: Option<&str>,
+) -> Vec<DuplicateGroup> {
+    let Some(raw) = ecosystem.map(str::trim).filter(|s| !s.is_empty()) else {
+        return groups.to_vec();
+    };
+    groups
+        .iter()
+        .filter(|g| g.ecosystem.eq_ignore_ascii_case(raw))
         .cloned()
         .collect()
 }
@@ -287,17 +307,23 @@ mod tests {
     fn filters_duplicates_and_formats_bytes() {
         let groups = vec![
             DuplicateGroup {
+                ecosystem: "cargo".to_string(),
                 name: "ripgrep".to_string(),
                 instances: vec![],
             },
             DuplicateGroup {
+                ecosystem: "npm".to_string(),
                 name: "fd-find".to_string(),
                 instances: vec![],
             },
         ];
         let filtered = filter_duplicates_by_name(&groups, Some("RIP"));
         assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].ecosystem, "cargo");
         assert_eq!(filtered[0].name, "ripgrep");
+        let by_eco = filter_duplicates_by_ecosystem(&groups, Some("CARGO"));
+        assert_eq!(by_eco.len(), 1);
+        assert!(filter_duplicates_by_ecosystem(&groups, Some("pip")).is_empty());
         assert_eq!(format_human_bytes(512), "512 B");
         assert_eq!(format_human_bytes(2048), "2.00 KiB");
     }

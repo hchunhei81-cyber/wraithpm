@@ -193,7 +193,9 @@
         kicker: "QUICK START",
         title: "Install wpm v1.0.8",
         desc: "Uses prebuilt release tarballs when available and falls back to cargo build --release automatically.",
+        windowsNote: "Windows: Run the PowerShell command below in PowerShell (not Command Prompt). It verifies the release checksum, installs under %LOCALAPPDATA%\\Programs\\wraithpm\\bin, and adds that folder to your user PATH. Open a new terminal afterward.",
         commands: [
+          { label: "Copy PowerShell", cmd: '$env:WRAITHPM_VERSION = "v2.0"\nirm https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/main/install.ps1 | iex', multiline: true },
           { label: "Install", cmd: "curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.8/install.sh | bash" },
           { label: "Dry-Run", cmd: "wpm -I ripgrep --dry-run" },
           { label: "Health", cmd: "wpm --dry-run health" }
@@ -224,6 +226,16 @@
               "WRAITHPM_INSTALL_DIR (default: /usr/local/bin)",
               "WRAITHPM_VERSION (default: v1.0.8)",
               "WRAITHPM_REPO (default: hchunhei81-cyber/wraithpm)"
+            ]
+          },
+          {
+            badge: "WINDOWS",
+            title: "Install from PowerShell",
+            body: "Run the command below in Windows PowerShell (not Command Prompt). The script selects the Windows x64 or ARM64 release, verifies its SHA-256 checksum, and installs wpm.exe.",
+            bullets: [
+              '$env:WRAITHPM_VERSION = "v2.0"; irm https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/main/install.ps1 | iex',
+              "Install location: %LOCALAPPDATA%\\Programs\\wraithpm\\bin",
+              "The installer adds its folder to your user PATH; open a new terminal before running wpm."
             ]
           },
           {
@@ -466,7 +478,9 @@
         kicker: "快速开始",
         title: "安装 wpm v1.0.8",
         desc: "优先下载对应平台的预编译 Release 压缩包，未命中时自动回退到 cargo build --release。",
+        windowsNote: "Windows：请在 PowerShell（而非命令提示符）中运行下方命令。安装脚本会校验 Release 的 SHA-256，安装到 %LOCALAPPDATA%\\Programs\\wraithpm\\bin，并将该目录添加到当前用户的 PATH。之后请打开新的终端。",
         commands: [
+          { label: "复制 PowerShell 命令", cmd: '$env:WRAITHPM_VERSION = "v2.0"\nirm https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/main/install.ps1 | iex', multiline: true },
           { label: "一键安装", cmd: "curl -fsSL https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/v1.0.8/install.sh | bash" },
           { label: "路由预演", cmd: "wpm -I ripgrep --dry-run" },
           { label: "健康检查", cmd: "wpm --dry-run health" }
@@ -497,6 +511,16 @@
               "WRAITHPM_INSTALL_DIR（默认 /usr/local/bin）",
               "WRAITHPM_VERSION（默认 v1.0.8）",
               "WRAITHPM_REPO（默认 hchunhei81-cyber/wraithpm）"
+            ]
+          },
+          {
+            badge: "WINDOWS",
+            title: "通过 PowerShell 安装",
+            body: "请在 Windows PowerShell（而非命令提示符）中运行下方命令。脚本会选择 Windows x64 或 ARM64 Release、校验 SHA-256，并安装 wpm.exe。",
+            bullets: [
+              '$env:WRAITHPM_VERSION = "v2.0"; irm https://raw.githubusercontent.com/hchunhei81-cyber/wraithpm/main/install.ps1 | iex',
+              "安装位置：%LOCALAPPDATA%\\Programs\\wraithpm\\bin",
+              "安装程序会将目录添加到当前用户的 PATH；运行 wpm 前请打开新的终端。"
             ]
           },
           {
@@ -879,12 +903,13 @@
     document.getElementById("qs-kicker").textContent = data.quickstart.kicker;
     document.getElementById("qs-title").textContent = data.quickstart.title;
     document.getElementById("qs-desc").textContent = data.quickstart.desc;
+    document.getElementById("qs-windows-note").textContent = data.quickstart.windowsNote;
 
     const stack = document.getElementById("cmd-stack");
     stack.innerHTML = "";
     data.quickstart.commands.forEach(function (entry) {
       const row = document.createElement("div");
-      row.className = "cmd-row";
+      row.className = "cmd-row" + (entry.multiline ? " is-multiline" : "");
 
       const code = document.createElement("code");
       code.textContent = entry.cmd;

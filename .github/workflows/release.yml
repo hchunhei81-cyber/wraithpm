@@ -80,3 +80,42 @@ jobs:
               --title "WraithPM ${VERSION}" \
               --generate-notes
           fi
+
+  build-windows:
+    needs: build-and-release
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: clippy, rustfmt
+
+      - name: Build and package Windows release archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Version = $env:GITHUB_REF_NAME
+          $Target = 'x86_64-pc-windows-msvc'
+          $DistDir = Join-Path $env:RUNNER_TEMP "wraithpm-dist-$Version"
+          $PkgDir = Join-Path $DistDir "pkg-$Target"
+          $Archive = Join-Path $DistDir "wraithpm-$Version-$Target.zip"
+
+          cargo build --release -p wraithpm-cli --target $Target
+          New-Item -ItemType Directory -Path $PkgDir -Force | Out-Null
+          Copy-Item "target\$Target\release\wpm.exe" (Join-Path $PkgDir 'wpm.exe') -Force
+          Compress-Archive -Path (Join-Path $PkgDir 'wpm.exe') -DestinationPath $Archive -Force
+          $Hash = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$Hash  wpm-$Version-$Target.zip" | Set-Content -Path "$Archive.sha256" -NoNewline
+
+      - name: Upload Windows Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $Version = $env:GITHUB_REF_NAME
+          $DistDir = Join-Path $env:RUNNER_TEMP "wraithpm-dist-$Version"
+          gh release upload $Version "$DistDir\*.zip" "$DistDir\*.sha256" --clobber
