@@ -2,7 +2,13 @@
 set -euo pipefail
 
 REPO="${WRAITHPM_REPO:-hchunhei81-cyber/wraithpm}"
-VERSION="${WRAITHPM_VERSION:-v1.0.8}"
+if [ -n "${WRAITHPM_VERSION:-}" ]; then
+  VERSION="$WRAITHPM_VERSION"
+else
+  TARGET_REPO="${REPO:-${WRAITHPM_REPO:-hchunhei81-cyber/wraithpm}}"
+  LATEST_TAG="$(curl -fsSL -H 'User-Agent: wraithpm-installer' "https://api.github.com/repos/${TARGET_REPO}/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true)"
+  VERSION="${LATEST_TAG:-v2.0.0}"
+fi
 INSTALL_DIR="${WRAITHPM_INSTALL_DIR:-$HOME/.local/bin}"
 
 case "$(uname -s)" in

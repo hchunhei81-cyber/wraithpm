@@ -1,7 +1,17 @@
 $ErrorActionPreference = 'Stop'
 
 $Repo = if ($env:WRAITHPM_REPO) { $env:WRAITHPM_REPO } else { 'hchunhei81-cyber/wraithpm' }
-$Version = if ($env:WRAITHPM_VERSION) { $env:WRAITHPM_VERSION } else { 'v1.0.8' }
+$Version = if ($env:WRAITHPM_VERSION) {
+    $env:WRAITHPM_VERSION
+} else {
+    $DefinedRepo = Get-Variable -Name Repo -ValueOnly -ErrorAction SilentlyContinue
+    $TargetRepo = if ($DefinedRepo) { $DefinedRepo } elseif ($env:WRAITHPM_REPO) { $env:WRAITHPM_REPO } else { 'hchunhei81-cyber/wraithpm' }
+    $LatestTag = $null
+    try {
+        $LatestTag = (Invoke-RestMethod -Uri "https://api.github.com/repos/$TargetRepo/releases/latest" -Headers @{ 'User-Agent' = 'wraithpm-installer' }).tag_name
+    } catch {}
+    if ($LatestTag) { $LatestTag } else { 'v2.0.0' }
+}
 $InstallDir = if ($env:WRAITHPM_INSTALL_DIR) {
     $env:WRAITHPM_INSTALL_DIR
 } else {
